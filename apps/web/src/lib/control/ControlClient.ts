@@ -36,6 +36,7 @@ export class ControlClient {
   start(): void {
     if (!this.stopped) return
     this.stopped = false
+    this.attempt = 0
     window.addEventListener('offline', this.handleOffline)
     window.addEventListener('online', this.handleOnline)
     this.connect()
@@ -46,8 +47,10 @@ export class ControlClient {
     window.removeEventListener('offline', this.handleOffline)
     window.removeEventListener('online', this.handleOnline)
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+    this.reconnectTimer = null
     this.ws?.close()
     this.ws = null
+    this.setStatus('disconnected')
   }
 
   /** The browser says the network is gone: don't wait for a dead socket to time out. */

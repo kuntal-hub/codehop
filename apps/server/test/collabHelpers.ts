@@ -34,9 +34,11 @@ export class CollabClient {
     })
   }
 
-  /** Opens a tab and resolves once it is synced (or rejects if access is denied). */
-  openTab(roomCode: string, tabId: string, token: string): Promise<OpenTab> {
-    const doc = new Y.Doc()
+  /**
+   * Opens a tab and resolves once it is synced (or rejects if access is denied). Pass `doc` to
+   * reconnect an existing copy, as a browser does after a server restart.
+   */
+  openTab(roomCode: string, tabId: string, token: string, doc = new Y.Doc()): Promise<OpenTab> {
     const entry: OpenTab = {
       doc,
       text: doc.getText(TAB_TEXT_FIELD),

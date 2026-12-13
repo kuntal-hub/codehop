@@ -16,6 +16,7 @@ import {
   utf8ByteLength,
   type CollabStateless,
 } from '@codeshare/shared'
+import type { ContentBudget } from '../budget'
 import type { ServerConfig } from '../config'
 import type { Logger } from '../log'
 import type { RoomManager } from '../rooms/RoomManager'
@@ -26,18 +27,21 @@ import type { Member, Room } from '../rooms/types'
 export interface CollabContext {
   roomCode: string
   tabId: string
-  clientId: string
+  memberId: string
 }
 
 export interface CollabServerDeps {
   config: ServerConfig
   rooms: RoomManager
+  budget: ContentBudget
   logger: Logger
 }
 
 export interface CollabServer extends TabContentStore {
   wss: WebSocketServer
   hocuspocus: Hocuspocus
+  /** Drops every editor connection (test-only restart). */
+  disconnectAll(): void
   close(): Promise<void>
 }
 
@@ -66,19 +70,38 @@ const REJECT_NOTICE_INTERVAL_MS = 1000
  *   name, memberId and colour, so nobody can spoof another member or inject CSS via a colour.
  */
 export function createCollabServer(deps: CollabServerDeps): CollabServer {
-  const { config, rooms, logger } = deps
+  const { config, rooms, budget, logger } = deps
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_COLLAB_FRAME })
   /** docName → direct connection that keeps the document in memory. */
   const keepAlive = new Map<string, Promise<DirectConnection | null>>()
   /** Connections made read-only for a single message (size limit), restored afterwards. */
   const tempReadOnly = new WeakSet<DocConnection>()
   const lastNotice = new WeakMap<DocConnection, number>()
+  /** docName → tab text length last counted against the content budget. */
+  const sizes = new Map<string, number>()
 
   const tabFor = (ctx: CollabContext) => rooms.getRoom(ctx.roomCode)?.tabs.get(ctx.tabId)
 
+  /**
+   * Whether this connection may change the tab. While a restored tab is still empty, anyone's copy
+   * may fill it; otherwise a lock leaves only its owner (§8).
+   */
   const canWrite = (ctx: CollabContext): boolean => {
-    const tab = tabFor(ctx)
-    return tab !== undefined && (!tab.locked || tab.ownerClientId === ctx.clientId)
+    const room = rooms.getRoom(ctx.roomCode)
+    const tab = room?.tabs.get(ctx.tabId)
+    if (!room || !tab) return false
+    if (tab.awaitingContent && rooms.isRestoring(room)) return true
+    return !tab.locked || tab.ownerId === ctx.memberId
+  }
+
+  const accessChanged = (roomCode: string, tabId: string): void => {
+    forEachConnection(
+      roomCode,
+      (connection, ctx) => {
+        connection.readOnly = !canWrite(ctx)
+      },
+      tabId,
+    )
   }
 
   const notify = (connection: DocConnection, reason: CollabStateless['reason']): void => {
@@ -97,13 +120,13 @@ export function createCollabServer(deps: CollabServerDeps): CollabServer {
     onAuthenticate({ token, documentName, connectionConfig }) {
       const parsed = parseCollabDocName(documentName)
       const room = parsed ? rooms.getRoom(parsed.roomCode) : undefined
-      const clientId = room?.sessions.get(token)
+      const memberId = room?.sessions.get(token)
       const tab = parsed ? room?.tabs.get(parsed.tabId) : undefined
-      if (!parsed || !room || clientId === undefined || !room.members.has(clientId) || !tab) {
+      if (!parsed || !room || memberId === undefined || !room.members.has(memberId) || !tab) {
         logger.event('collab.denied', {})
         return Promise.reject(Object.assign(new Error('forbidden'), { reason: 'forbidden' }))
       }
-      const context: CollabContext = { roomCode: parsed.roomCode, tabId: parsed.tabId, clientId }
+      const context: CollabContext = { roomCode: parsed.roomCode, tabId: parsed.tabId, memberId }
       connectionConfig.readOnly = !canWrite(context)
       return Promise.resolve(context)
     },
@@ -127,6 +150,30 @@ export function createCollabServer(deps: CollabServerDeps): CollabServer {
         tempReadOnly.add(connection)
         notify(connection, 'too_large')
         logger.event('collab.too_large', {})
+      } else if (
+        tabFor(ctx)?.awaitingContent !== true &&
+        !budget.fits(safeInsertedBytes(sync.payload)) &&
+        hasNewChanges()
+      ) {
+        // Restored content is always taken back; anything new needs room in the budget.
+        connection.readOnly = true
+        tempReadOnly.add(connection)
+        notify(connection, 'server_full')
+        logger.event('collab.server_full', {})
+      }
+      return Promise.resolve()
+    },
+
+    onChange({ documentName, document }) {
+      const length = document.getText(TAB_TEXT_FIELD).length
+      budget.add(length - (sizes.get(documentName) ?? 0))
+      sizes.set(documentName, length)
+      // A restored tab got its content back: normal lock rules from now on.
+      const parsed = parseCollabDocName(documentName)
+      const tab = parsed ? rooms.getRoom(parsed.roomCode)?.tabs.get(parsed.tabId) : undefined
+      if (parsed && tab?.awaitingContent && length > 0) {
+        tab.awaitingContent = false
+        accessChanged(parsed.roomCode, parsed.tabId)
       }
       return Promise.resolve()
     },
@@ -134,7 +181,7 @@ export function createCollabServer(deps: CollabServerDeps): CollabServer {
     beforeHandleAwareness({ context, states, removedClients, document }) {
       const ctx = context as CollabContext | undefined
       if (!ctx) return Promise.resolve()
-      const member = rooms.getRoom(ctx.roomCode)?.members.get(ctx.clientId)
+      const member = rooms.getRoom(ctx.roomCode)?.members.get(ctx.memberId)
       if (!member) {
         states.clear()
         removedClients.clear()
@@ -200,7 +247,7 @@ export function createCollabServer(deps: CollabServerDeps): CollabServer {
   // A member who left for good loses access to every tab of the room immediately.
   rooms.events.memberRemoved.add((room: Room, member) => {
     forEachConnection(room.code, (connection, ctx) => {
-      if (ctx.clientId === member.clientId) connection.close()
+      if (ctx.memberId === member.memberId) connection.close()
     })
   })
 
@@ -246,18 +293,16 @@ export function createCollabServer(deps: CollabServerDeps): CollabServer {
       const name = collabDocName(roomCode, tabId)
       const opened = keepAlive.get(name)
       keepAlive.delete(name)
+      budget.add(-(sizes.get(name) ?? 0))
+      sizes.delete(name)
       hocuspocus.closeConnections(name)
       void opened?.then((direct) => direct?.disconnect()).catch(() => undefined)
     },
 
-    accessChanged(roomCode, tabId) {
-      forEachConnection(
-        roomCode,
-        (connection, ctx) => {
-          connection.readOnly = !canWrite(ctx)
-        },
-        tabId,
-      )
+    accessChanged,
+
+    disconnectAll() {
+      for (const ws of sockets) ws.terminate()
     },
 
     async close() {
@@ -333,6 +378,14 @@ export function insertedBytes(update: Uint8Array): number {
         : utf8ByteLength(JSON.stringify(content.getContent()))
   }
   return bytes
+}
+
+function safeInsertedBytes(update: Uint8Array): number {
+  try {
+    return insertedBytes(update)
+  } catch {
+    return 0 // malformed: Hocuspocus rejects it while applying
+  }
 }
 
 function wouldExceedLimit(doc: Y.Doc, update: Uint8Array): boolean {

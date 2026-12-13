@@ -1,9 +1,11 @@
 import { displayNameSchema, type RoomSettings, type ServerMessage } from '@codeshare/shared'
 import { toast } from 'sonner'
-import { useConnection } from '@/store/connection'
+import { useChat } from '@/store/chat'
+import { inRestoreWindow, useConnection } from '@/store/connection'
 import { usePrefs } from '@/store/prefs'
 import { EMPTY_ROOM, useRoom, type RoomError } from '@/store/room'
 import { applyHostChange, removeMember, roomInfoFromView, upsertMember } from '@/store/roomModel'
+import { useTabs } from '@/store/tabs'
 import { onJoinRequest, onJoinRequestResolved, setJoinRequests } from './admin'
 import {
   onChatDeleted,
@@ -16,6 +18,8 @@ import {
 import { HEALTH_URL } from './config'
 import { control } from './connection'
 import { clearRoomSession, loadRoomSession, saveRoomSession } from './identity'
+import { startLifecycle } from './lifecycle'
+import { buildSnapshot, chatBatches } from './restore'
 import {
   onNameChanged,
   onTabClosed,
@@ -30,7 +34,13 @@ import {
  * intent and run it as soon as the server is reachable (and again after reconnects).
  */
 
+/** How often to try a room the restarted server doesn't know yet, while it may be restored. */
+const RESTORE_RETRY_MS = 3000
+
 let started = false
+/** A `room:restore` for this room is in flight (sent again if the socket drops meanwhile). */
+let restoringCode: string | null = null
+let retryTimer: ReturnType<typeof setTimeout> | null = null
 
 export function startSession(): void {
   if (started) return
@@ -38,10 +48,16 @@ export function startSession(): void {
   // Wake the backend as early as possible (Render free tier sleeps).
   void fetch(HEALTH_URL, { cache: 'no-store' }).catch(() => undefined)
   control.onStatus((status) => {
-    useConnection.setState({ status, since: Date.now() })
+    const now = Date.now()
+    useConnection.setState((s) => ({
+      status,
+      since: now,
+      offlineSince: status === 'connected' ? null : (s.offlineSince ?? now),
+    }))
   })
   control.onMessage(handleMessage)
   control.start()
+  startLifecycle()
 }
 
 // ---------------------------------------------------------------------------
@@ -49,6 +65,7 @@ export function startSession(): void {
 // ---------------------------------------------------------------------------
 
 export function createRoom(settings: Partial<RoomSettings>): void {
+  resetFlow()
   setJoinRequests([])
   useRoom.setState({ ...EMPTY_ROOM, intent: { kind: 'create', settings } })
   runIntent()
@@ -58,6 +75,7 @@ export function joinRoom(code: string): void {
   const { info, intent } = useRoom.getState()
   // Already in it, or already on the way (the intent runs on the next welcome).
   if (info?.code === code || (intent?.kind === 'join' && intent.code === code)) return
+  resetFlow()
   setJoinRequests([])
   useRoom.setState({ ...EMPTY_ROOM, intent: { kind: 'join', code } })
   runIntent()
@@ -77,10 +95,17 @@ function exitRoom(error: RoomError | null, opts: { keepSession?: boolean } = {})
   const { info, intent } = useRoom.getState()
   const code = info?.code ?? (intent?.kind === 'join' ? intent.code : undefined)
   if (code !== undefined && opts.keepSession !== true) clearRoomSession(code)
+  resetFlow()
   setJoinRequests([])
   useRoom.setState({ ...EMPTY_ROOM, error })
   resetChatState()
   resetTabs()
+}
+
+function resetFlow(): void {
+  restoringCode = null
+  if (retryTimer) clearTimeout(retryTimer)
+  retryTimer = null
 }
 
 export function clearRoomError(): void {
@@ -122,20 +147,83 @@ function runIntent(): void {
 }
 
 // ---------------------------------------------------------------------------
+// Restore after a server restart (§9)
+// ---------------------------------------------------------------------------
+
+/** Sends what we know about the room, so the restarted server can rebuild it. */
+function restoreRoom(): void {
+  const { info, members, blocked } = useRoom.getState()
+  if (!info) return
+  const snapshot = buildSnapshot({
+    info,
+    members,
+    tabs: useTabs.getState().tabs,
+    hostSecret: loadRoomSession(info.code)?.hostSecret,
+    blocked,
+    now: Date.now(),
+  })
+  restoringCode = info.code
+  control.send({ type: 'room:restore', code: info.code, snapshot })
+}
+
+/** Our chat history goes back once we are in the room again (the server merges it). */
+function sendRestoredChat(code: string): void {
+  for (const batch of chatBatches(useChat.getState().messages)) {
+    control.send({ type: 'room:restore:chat', code, ...batch })
+  }
+}
+
+/**
+ * A room the server doesn't know may just not be restored yet: a member who still has it open
+ * will bring it back within the restore window. Pages without a copy (refreshed, or still
+ * waiting for the host) keep trying until then.
+ */
+function shouldWaitForRestore(code: string): boolean {
+  const { waiting, reconnecting } = useRoom.getState()
+  const known = loadRoomSession(code) !== null || waiting || reconnecting
+  return known && inRestoreWindow()
+}
+
+function retryLater(): void {
+  useRoom.setState({ reconnecting: true, waiting: false })
+  if (retryTimer) clearTimeout(retryTimer)
+  retryTimer = setTimeout(() => {
+    retryTimer = null
+    runIntent()
+  }, RESTORE_RETRY_MS)
+}
+
+// ---------------------------------------------------------------------------
 // Server messages
 // ---------------------------------------------------------------------------
 
 function handleMessage(msg: ServerMessage): void {
   switch (msg.type) {
-    case 'welcome':
-      useConnection.setState({ bootId: msg.bootId })
+    case 'welcome': {
+      const previousBoot = useConnection.getState().bootId
+      useConnection.setState({
+        bootId: msg.bootId,
+        uptimeSec: msg.uptimeSec,
+        uptimeAt: Date.now(),
+        restoreWindowSec: msg.restoreWindowSec,
+      })
+      const { info } = useRoom.getState()
+      const restarted = previousBoot !== null && previousBoot !== msg.bootId
+      if (info && (restarted || restoringCode === info.code)) {
+        restoreRoom()
+        return
+      }
       runIntent()
       return
+    }
 
     case 'room:joined': {
       const { state } = msg
+      const restoring = restoringCode === state.code
+      resetFlow()
       const previous = loadRoomSession(state.code)
-      const hostSecret = msg.hostSecret ?? previous?.hostSecret
+      const hostSecret =
+        msg.hostSecret ?? (state.viewerRole === 'host' ? previous?.hostSecret : undefined)
       saveRoomSession(state.code, {
         sessionToken: msg.sessionToken,
         ...(hostSecret !== undefined ? { hostSecret } : {}),
@@ -146,18 +234,42 @@ function handleMessage(msg: ServerMessage): void {
         members: state.members,
         error: null,
         waiting: false,
+        reconnecting: false,
+        blocked: state.viewerRole === 'host' ? state.blocked : null,
       })
       setJoinRequests(state.viewerRole === 'host' ? state.joinRequests : [])
-      onRoomJoined(state)
+      onRoomJoined(state, restoring)
       onTabsJoined(state)
+      if (restoring) sendRestoredChat(state.code)
       return
     }
 
     case 'room:error':
-      if (msg.requestType === 'room:join' || msg.requestType === 'room:create') {
+      if (msg.requestType === 'room:restore') {
+        restoringCode = null
+        exitRoom(
+          msg.code === 'not_found'
+            ? {
+                code: 'not_found',
+                message: 'The server restarted, and this room couldn’t be brought back.',
+              }
+            : { code: msg.code, message: msg.message },
+        )
+      } else if (msg.requestType === 'room:join' || msg.requestType === 'room:create') {
+        const { intent } = useRoom.getState()
+        if (
+          msg.code === 'not_found' &&
+          intent?.kind === 'join' &&
+          shouldWaitForRestore(intent.code)
+        ) {
+          retryLater()
+          return
+        }
         exitRoom({ code: msg.code, message: msg.message }, { keepSession: true })
       } else if (
         msg.code !== 'invalid_message' &&
+        // The room may already be fully restored: our history is not needed then.
+        msg.requestType !== 'room:restore:chat' &&
         // Deleting a message that was still pending may race with its send: nothing to report.
         !(msg.requestType === 'chat:delete' && msg.code === 'not_found')
       ) {
@@ -198,7 +310,7 @@ function handleMessage(msg: ServerMessage): void {
 
     // --- ask to join (§5) ---
     case 'room:waiting':
-      useRoom.setState({ waiting: true })
+      useRoom.setState({ waiting: true, reconnecting: false })
       return
     case 'room:denied':
       exitRoom({
@@ -225,6 +337,7 @@ function handleMessage(msg: ServerMessage): void {
       useRoom.setState({
         info: applyHostChange(info, msg.hostMemberId, view),
         members: view.members,
+        blocked: view.viewerRole === 'host' ? view.blocked : null,
       })
       const saved = loadRoomSession(info.code)
       if (saved) {
@@ -243,6 +356,9 @@ function handleMessage(msg: ServerMessage): void {
       if (info) useRoom.setState({ info: { ...info, settings: msg.settings } })
       return
     }
+    case 'room:blocklist':
+      useRoom.setState({ blocked: msg.blocked })
+      return
     case 'removed':
       exitRoom({ code: 'blocked', message: 'The host removed you from this room.' })
       return

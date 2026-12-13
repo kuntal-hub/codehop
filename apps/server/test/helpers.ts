@@ -19,11 +19,12 @@ export interface TestServer {
   close(): Promise<void>
 }
 
+/** Starts a server on a free port, or on `overrides.port` (to restart on the same one). */
 export async function startServer(overrides: Partial<ServerConfig> = {}): Promise<TestServer> {
   const base = loadConfig({ LOG_LEVEL: 'silent', ALLOWED_ORIGINS: ORIGIN })
-  const config: ServerConfig = { ...base, ...overrides, port: 0 }
+  const config: ServerConfig = { ...base, ...overrides }
   const app = createApp(config)
-  const port = await app.listen(0)
+  const port = await app.listen(overrides.port ?? 0)
   return {
     app,
     httpUrl: `http://127.0.0.1:${port}`,

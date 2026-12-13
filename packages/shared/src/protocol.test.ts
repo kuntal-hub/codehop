@@ -122,6 +122,7 @@ describe('views', () => {
         viewerRole: 'host',
         members: [{ ...member, ip: '1.2.3.4' }],
         joinRequests: [],
+        blocked: { memberIds: [], ips: [] },
       }).success,
     ).toBe(true)
   })
@@ -129,7 +130,7 @@ describe('views', () => {
   it('a member copy of a host change carries no IPs, requests or host secret', () => {
     const hostChange = (view: unknown) =>
       parseServerMessage(JSON.stringify({ type: 'host:changed', hostMemberId: memberId, view })).ok
-    const secret = 'a'.repeat(43)
+    const secret = `3.${'a'.repeat(43)}`
     expect(hostChange({ viewerRole: 'member', members: [member] })).toBe(true)
     expect(hostChange({ viewerRole: 'member', members: [{ ...member, ip: '1.2.3.4' }] })).toBe(
       false,
@@ -140,8 +141,33 @@ describe('views', () => {
         members: [{ ...member, ip: '1.2.3.4' }],
         joinRequests: [],
         hostSecret: secret,
+        blocked: { memberIds: [], ips: ['1.2.3.4'] },
       }),
     ).toBe(true)
+  })
+
+  it('accepts a restore snapshot, and only well-formed host secrets', () => {
+    const snapshot = {
+      createdAt: 1,
+      settings: {
+        maxParticipants: 10,
+        joinMode: 'auto',
+        exportPolicy: { mode: 'all', allowed: [] },
+      },
+      hostMemberId: memberId,
+      members: [{ memberId, name: 'Ana', deviceLabel: 'Chrome', joinedAt: 1, lastSeen: 2 }],
+      tabs: [],
+    }
+    const restore = (snap: unknown) =>
+      parseClientMessage(JSON.stringify({ type: 'room:restore', code: 'K7Q4MX', snapshot: snap }))
+        .ok
+    expect(restore(snapshot)).toBe(true)
+    expect(restore({ ...snapshot, hostSecret: `0.${'b'.repeat(43)}` })).toBe(true)
+    expect(restore({ ...snapshot, hostSecret: 'b'.repeat(43) })).toBe(false)
+    // Members in a snapshot never carry IPs.
+    expect(restore({ ...snapshot, members: [{ ...snapshot.members[0], ip: '1.2.3.4' }] })).toBe(
+      false,
+    )
   })
 
   it('parses a server error message', () => {
@@ -158,7 +184,7 @@ describe('chat messages', () => {
   it('accepts send, edit, delete and typing', () => {
     for (const msg of [
       { type: 'chat:send', id, text: 'hello' },
-      { type: 'chat:edit', id, text: '```ts\nconst x = 1\n```' },
+      { type: 'chat:edit', id, text: '``ts\nconst x = 1\n``' },
       { type: 'chat:delete', id },
       { type: 'chat:typing' },
     ]) {

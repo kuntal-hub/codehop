@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import {
   HOST_TRANSFER_DELAY_MS,
@@ -23,6 +24,15 @@ const envSchema = z.object({
   ROOM_CREATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).default(5),
   /** Join requests allowed per IP per minute (`ask` mode). Raised only for automated tests. */
   JOIN_REQUEST_LIMIT_PER_MIN: z.coerce.number().int().min(1).default(5),
+  /**
+   * Key for host secrets, so the host can be recognised after a restart (§9). Without it a random
+   * key is made at boot and the host role isn't restored. Set it in production (render.yaml).
+   */
+  HOST_SECRET_KEY: z.string().min(32).optional(),
+  /** Server-wide budget for chat and tab text, in MB (Render's free tier has 512 MB of RAM). */
+  CONTENT_BUDGET_MB: z.coerce.number().min(1).default(200),
+  /** Test-only: exposes POST /__test/restart, which wipes all state like a restart. */
+  ENABLE_TEST_RESET: z.enum(['0', '1']).default('0'),
 })
 
 export interface RateLimitConfig {
@@ -38,6 +48,11 @@ export interface ServerConfig {
   restoreWindowMs: number
   trustProxyHops: number
   logLevel: 'info' | 'silent'
+  hostSecretKey: string
+  /** True when HOST_SECRET_KEY was not set (a random per-boot key is used). */
+  hostSecretKeyEphemeral: boolean
+  contentBudgetBytes: number
+  enableTestReset: boolean
   /** Interval for WebSocket ping/pong liveness checks. */
   pingIntervalMs: number
   maxPayloadBytes: number
@@ -71,6 +86,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     restoreWindowMs: parsed.RESTORE_WINDOW_SEC * 1000,
     trustProxyHops: parsed.TRUST_PROXY_HOPS,
     logLevel: parsed.LOG_LEVEL,
+    hostSecretKey: parsed.HOST_SECRET_KEY ?? randomBytes(32).toString('base64url'),
+    hostSecretKeyEphemeral: parsed.HOST_SECRET_KEY === undefined,
+    contentBudgetBytes: parsed.CONTENT_BUDGET_MB * 1024 * 1024,
+    enableTestReset: parsed.ENABLE_TEST_RESET === '1',
     pingIntervalMs: 30_000,
     maxPayloadBytes: 512 * 1024,
     lockReleaseMs: LOCK_RELEASE_DELAY_MS,

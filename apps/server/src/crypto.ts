@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
 /** 32 random bytes, base64url (43 chars). Used for session tokens and host secrets. */
 export function randomToken(): string {
@@ -40,4 +40,28 @@ export function deriveMemberId(roomCode: string, clientId: string): string {
     .update(`member:${roomCode}:${clientId}`)
     .digest('base64url')
     .slice(0, 16)
+}
+
+/**
+ * The host secret for `memberId` as host of `code` at `epoch`: `<epoch>.<HMAC>`. Stateless, so the
+ * server can check it after a restart with nothing but its key (§9).
+ */
+export function hostSecretFor(key: string, code: string, memberId: string, epoch: number): string {
+  const mac = createHmac('sha256', key).update(`host:${code}:${memberId}:${String(epoch)}`)
+  return `${String(epoch)}.${mac.digest('base64url')}`
+}
+
+/** The epoch a host secret proves for `memberId` in `code`, or null if it isn't genuine. */
+export function verifyHostSecret(
+  key: string,
+  code: string,
+  memberId: string,
+  secret: string,
+): number | null {
+  const match = /^(\d{1,9})\.([A-Za-z0-9_-]{43})$/.exec(secret)
+  if (!match) return null
+  const epoch = Number(match[1])
+  const expected = Buffer.from(hostSecretFor(key, code, memberId, epoch))
+  const given = Buffer.from(secret)
+  return expected.length === given.length && timingSafeEqual(expected, given) ? epoch : null
 }

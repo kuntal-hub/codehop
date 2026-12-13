@@ -1,4 +1,5 @@
 import type {
+  Blocklist,
   ChatMessage,
   HostChangeView,
   HostMemberView,
@@ -52,7 +53,7 @@ export function toMemberView(room: Room, member: Member): MemberView {
     memberId: member.memberId,
     name: member.name,
     deviceLabel: member.deviceLabel,
-    role: member.clientId === room.hostClientId ? 'host' : 'member',
+    role: member.memberId === room.hostMemberId ? 'host' : 'member',
     joinedAt: member.joinedAt,
     online: isOnline(member),
     lastSeen: member.lastSeen,
@@ -74,13 +75,12 @@ export function memberViewFor(
 }
 
 export function isHost(room: Room, member: Member): boolean {
-  return member.clientId === room.hostClientId
+  return member.memberId === room.hostMemberId
 }
 
-export function hostMemberId(room: Room): string {
-  const host = room.members.get(room.hostClientId)
-  // The host is always a member while the room exists; fall back defensively.
-  return host?.memberId ?? '________________'
+/** Host-only: removed members and blocked IPs. */
+export function toBlocklist(room: Room): Blocklist {
+  return { memberIds: [...room.blocked.memberIds], ips: [...room.blocked.ips] }
 }
 
 /** Host-only view of a join request (includes the requester's IP). */
@@ -111,6 +111,7 @@ export function toHostChangeView(room: Room, viewer: Member, hostSecret: string)
         members: members.map((m) => toHostMemberView(room, m)),
         joinRequests: [...room.joinRequests.values()].map(toJoinRequestView),
         hostSecret,
+        blocked: toBlocklist(room),
       }
     : { viewerRole: 'member', members: members.map((m) => toMemberView(room, m)) }
 }
@@ -120,7 +121,7 @@ export function toRoomView(room: Room, viewer: Member): RoomView {
   const base = {
     code: room.code,
     createdAt: room.createdAt,
-    hostMemberId: hostMemberId(room),
+    hostMemberId: room.hostMemberId,
     settings: structuredClone(room.settings),
     you: viewer.memberId,
     messages: room.messages.map(toChatView),
@@ -133,6 +134,7 @@ export function toRoomView(room: Room, viewer: Member): RoomView {
         viewerRole: 'host',
         members: members.map((m) => toHostMemberView(room, m)),
         joinRequests: [...room.joinRequests.values()].map(toJoinRequestView),
+        blocked: toBlocklist(room),
       }
     : { ...base, viewerRole: 'member', members: members.map((m) => toMemberView(room, m)) }
 }

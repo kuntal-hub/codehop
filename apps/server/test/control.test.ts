@@ -98,7 +98,7 @@ describe('create and join', () => {
     const ana = await client('Ana')
     const joined = await ana.createRoom({ maxParticipants: 4, joinMode: 'auto' })
     expect(isValidRoomCode(joined.state.code)).toBe(true)
-    expect(joined.hostSecret).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(joined.hostSecret).toMatch(/^\d+\.[A-Za-z0-9_-]{43}$/)
     expect(joined.sessionToken).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(joined.state.viewerRole).toBe('host')
     expect(joined.state.settings.maxParticipants).toBe(4)

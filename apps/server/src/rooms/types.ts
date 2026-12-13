@@ -17,14 +17,16 @@ export interface Connection {
 }
 
 /**
- * A participant. Keyed by the private clientId; one member may have several live connections
- * (e.g. two browser tabs on the same device).
+ * A participant, keyed by their public memberId (derived from the room code and the private
+ * clientId, so it is the same after a server restart). One member may have several live
+ * connections (e.g. two browser tabs on the same device). After a restore, members the snapshots
+ * mentioned exist with no connections until they come back.
  */
 export interface Member {
-  readonly clientId: string
   readonly memberId: string
   name: string
   deviceLabel: string
+  /** Empty for a member known only from a restore snapshot. */
   ip: string
   readonly joinedAt: number
   lastSeen: number
@@ -34,12 +36,13 @@ export interface Member {
 export interface Room {
   readonly code: string
   readonly createdAt: number
-  hostClientId: string
-  hostSecretHash: string
+  hostMemberId: string
+  /** Bumped on every host change; part of the host secret, so older secrets lose (§9). */
+  hostEpoch: number
   settings: RoomSettings
   readonly members: Map<string, Member>
-  readonly blocked: { clientIds: Set<string>; ips: Set<string> }
-  /** sessionToken → clientId */
+  readonly blocked: { memberIds: Set<string>; ips: Set<string> }
+  /** sessionToken → memberId */
   readonly sessions: Map<string, string>
   /** Newest messages, oldest first (≤ LIMITS.maxMessages). Deleted ones stay as placeholders. */
   readonly messages: StoredMessage[]
@@ -58,13 +61,18 @@ export interface Room {
    * host.
    */
   hostVacant: boolean
+  /**
+   * Set for a room rebuilt from client snapshots: until then, more snapshots are merged in and a
+   * host secret can (re)claim the host role. Undefined for rooms created normally.
+   */
+  restoreUntil: number | undefined
 }
 
 /** A pending `ask`-mode join request. */
 export interface JoinRequest {
   readonly requestId: string
   readonly conn: Connection
-  readonly clientId: string
+  readonly memberId: string
   readonly name: string
   readonly deviceLabel: string
   readonly ip: string
@@ -73,23 +81,24 @@ export interface JoinRequest {
   timer: NodeJS.Timeout | undefined
 }
 
-/** Tab metadata as the server keeps it: the public fields plus the owner's private clientId. */
 export interface StoredTab {
   readonly id: string
   title: string
   language: TabLanguage
-  readonly ownerClientId: string
   readonly ownerId: string
   locked: boolean
   readonly createdAt: number
   /** Pending auto-unlock after the owner went offline (§8). */
   releaseTimer: NodeJS.Timeout | undefined
+  /**
+   * Restored after a server restart and still empty: any member's copy may fill it, even if it is
+   * locked (otherwise only the owner could bring the content back).
+   */
+  awaitingContent: boolean
 }
 
-/** A chat message as the server keeps it: the public fields plus the author's private clientId. */
 export interface StoredMessage {
   readonly id: string
-  readonly authorClientId: string
   readonly authorId: string
   readonly authorName: string
   text: string
@@ -97,7 +106,7 @@ export interface StoredMessage {
   editedAt: number | undefined
   version: number
   deleted: boolean
-  /** Server announcement (host changes); `authorClientId` is empty so nobody can edit it. */
+  /** Server announcement (host changes): nobody can edit it. */
   system: boolean
 }
 

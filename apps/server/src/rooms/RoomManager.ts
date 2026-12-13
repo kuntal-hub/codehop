@@ -5,21 +5,37 @@ import {
   JOIN_REQUEST_TTL_MS,
   generateRoomCode,
   type ErrorCode,
+  type RestoreSnapshot,
   type RoomSettings,
   type ServerMessage,
+  type TabMeta,
 } from '@codeshare/shared'
 import type { RateLimitConfig } from '../config'
-import { deriveMemberId, randomToken, sha256Hex } from '../crypto'
+import { deriveMemberId, hostSecretFor, randomToken, verifyHostSecret } from '../crypto'
 import type { Logger } from '../log'
 import { RateLimiter } from '../rateLimit'
 import { isOnline, type Connection, type JoinRequest, type Member, type Room } from './types'
-import { isHost, memberViewFor, toHostChangeView, toJoinRequestView, toRoomView } from './views'
+import {
+  isHost,
+  memberViewFor,
+  toBlocklist,
+  toHostChangeView,
+  toJoinRequestView,
+  toRoomView,
+} from './views'
 
 export type Result = { ok: true } | { ok: false; code: ErrorCode; message: string }
 
 const RECENTLY_DELETED_MS = 60 * 60_000
 const ok: Result = { ok: true }
 const notInRoom: Result = { ok: false, code: 'not_in_room', message: 'Join a room first.' }
+const notFound: Result = { ok: false, code: 'not_found', message: 'Room not found.' }
+
+/**
+ * Host of a restored room whose snapshots named nobody we can trust yet. A valid memberId shape
+ * that no real member can have (real ones are base64url of a SHA-256 prefix).
+ */
+export const NO_HOST = 'no-host_________'
 
 /** Why the host role moved. */
 export type HostChangeReason =
@@ -31,6 +47,8 @@ export type HostChangeReason =
   | 'timeout'
   /** Nobody was online when the host went; this is the first member back. */
   | 'vacant'
+  /** After a server restart, the host came back with a valid host secret. */
+  | 'restored'
 
 /** Lifecycle hooks other services (tabs, collab, chat) subscribe to. */
 export interface RoomEvents {
@@ -44,6 +62,8 @@ export interface RoomEvents {
   hostChanged: Set<
     (room: Room, host: Member, previous: Member | undefined, reason: HostChangeReason) => void
   >
+  /** A restore snapshot listed these tabs (some may be new to the room). */
+  tabsRestored: Set<(room: Room, tabs: TabMeta[]) => void>
   /** The room is gone (deleted or idle). */
   roomDestroyed: Set<(room: Room) => void>
 }
@@ -52,6 +72,12 @@ export interface RoomManagerOptions {
   maxRooms: number
   roomIdleTtlMs: number
   logger: Logger
+  /** Key for host secrets (§9). */
+  hostSecretKey: string
+  /** Rooms can be restored while the server's uptime is below this. */
+  restoreWindowMs: number
+  /** Milliseconds since the server (re)started. */
+  uptimeMs: () => number
   /** Host hand-over delay after the host disconnects (§6). */
   hostTransferDelayMs?: number
   /** Lifetime of an `ask`-mode join request (§5). */
@@ -75,6 +101,7 @@ export class RoomManager {
     memberOffline: new Set(),
     memberRemoved: new Set(),
     hostChanged: new Set(),
+    tabsRestored: new Set(),
     roomDestroyed: new Set(),
   }
 
@@ -100,13 +127,18 @@ export class RoomManager {
   contextOf(conn: Connection): { room: Room; member: Member } | undefined {
     if (conn.roomCode === undefined || conn.clientId === undefined) return undefined
     const room = this.rooms.get(conn.roomCode)
-    const member = room?.members.get(conn.clientId)
+    const member = room?.members.get(deriveMemberId(conn.roomCode, conn.clientId))
     return room && member ? { room, member } : undefined
   }
 
   isRecentlyDeleted(code: string): boolean {
     this.pruneRecentlyDeleted()
     return this.recentlyDeleted.has(code)
+  }
+
+  /** Whether `room` still accepts restore snapshots (it was rebuilt after a restart, recently). */
+  isRestoring(room: Room): boolean {
+    return room.restoreUntil !== undefined && this.now() < room.restoreUntil
   }
 
   /** Drops expired rate-limit entries. Called periodically. */
@@ -120,65 +152,38 @@ export class RoomManager {
 
   create(conn: Connection, input: Partial<RoomSettings> | undefined): Result {
     if (conn.clientId === undefined || conn.name === undefined) return helloRequired()
-    if (this.rooms.size >= this.opts.maxRooms) {
-      return {
-        ok: false,
-        code: 'max_rooms',
-        message: 'The server is at capacity right now. Please try again in a few minutes.',
-      }
-    }
+    if (this.rooms.size >= this.opts.maxRooms) return maxRooms()
     this.cancelRequest(conn)
     this.leaveCurrentRoom(conn)
 
     const code = this.newCode()
-    const hostSecret = randomToken()
-    const room: Room = {
-      code,
-      createdAt: this.now(),
-      hostClientId: conn.clientId,
-      hostSecretHash: sha256Hex(hostSecret),
-      settings: mergeSettings(DEFAULT_ROOM_SETTINGS, input),
-      members: new Map(),
-      blocked: { clientIds: new Set(), ips: new Set() },
-      sessions: new Map(),
-      messages: [],
-      messageIndex: new Map(),
-      tombstones: new Set(),
-      tabs: new Map(),
-      joinRequests: new Map(),
-      idleTimer: undefined,
-      hostTransferTimer: undefined,
-      hostVacant: false,
-    }
+    const memberId = deriveMemberId(code, conn.clientId)
+    const room = this.newRoom(code, this.now(), mergeSettings(DEFAULT_ROOM_SETTINGS, input))
+    room.hostMemberId = memberId
+    room.hostEpoch = 0
     this.rooms.set(code, room)
     this.opts.logger.event('room.created', { rooms: this.rooms.size })
 
-    const member = this.addMember(room, conn)
-    this.attach(room, member, conn, { hostSecret, isNew: true })
+    const member = this.addMember(room, memberId, conn)
+    this.attach(room, member, conn, { hostSecret: this.secretFor(room), isNew: true })
     return ok
   }
 
   join(conn: Connection, code: string, sessionToken: string | undefined): Result {
     if (conn.clientId === undefined || conn.name === undefined) return helloRequired()
     const room = this.rooms.get(code)
-    if (!room) return { ok: false, code: 'not_found', message: 'Room not found.' }
+    if (!room) return notFound
 
-    const clientId = conn.clientId
-    const existing = room.members.get(clientId)
-    // An IP block only stops newcomers: members already in the room from that network stay.
-    if (
-      room.blocked.clientIds.has(clientId) ||
-      (existing === undefined && room.blocked.ips.has(conn.ip))
-    ) {
-      return { ok: false, code: 'blocked', message: 'You were removed from this room.' }
-    }
+    const memberId = deriveMemberId(code, conn.clientId)
+    const existing = room.members.get(memberId)
+    if (this.isBlocked(room, memberId, conn.ip, existing)) return blocked()
 
     if (conn.roomCode === code && existing) {
       // Already in this room on this socket: just resend the state.
       conn.send({
         type: 'room:joined',
         state: toRoomView(room, existing),
-        sessionToken: this.tokenFor(room, clientId, sessionToken),
+        sessionToken: this.tokenFor(room, memberId, sessionToken),
       })
       return ok
     }
@@ -192,10 +197,10 @@ export class RoomManager {
 
     // Members coming back (refresh, reconnect, second tab) never need approval.
     if (existing === undefined && room.settings.joinMode === 'ask') {
-      return this.requestToJoin(room, conn)
+      return this.requestToJoin(room, conn, memberId)
     }
 
-    const member = existing ?? this.addMember(room, conn)
+    const member = existing ?? this.addMember(room, memberId, conn)
     this.attach(room, member, conn, { sessionToken, isNew: existing === undefined })
     return ok
   }
@@ -209,11 +214,11 @@ export class RoomManager {
   /** The socket closed (refresh, network loss, …). The member stays, marked offline. */
   disconnect(conn: Connection): void {
     this.cancelRequest(conn)
-    const room = conn.roomCode !== undefined ? this.rooms.get(conn.roomCode) : undefined
+    const ctx = this.contextOf(conn)
     conn.roomCode = undefined
-    if (!room || conn.clientId === undefined) return
-    const member = room.members.get(conn.clientId)
-    if (!member || !member.connections.delete(conn)) return
+    if (!ctx) return
+    const { room, member } = ctx
+    if (!member.connections.delete(conn)) return
     if (!isOnline(member)) {
       member.lastSeen = this.now()
       this.broadcastMemberUpdate(room, member)
@@ -225,12 +230,126 @@ export class RoomManager {
 
   rename(conn: Connection, name: string): void {
     conn.name = name
-    const room = conn.roomCode !== undefined ? this.rooms.get(conn.roomCode) : undefined
-    if (!room || conn.clientId === undefined) return
-    const member = room.members.get(conn.clientId)
-    if (!member) return
-    member.name = name
-    this.broadcastMemberUpdate(room, member)
+    const ctx = this.contextOf(conn)
+    if (!ctx) return
+    ctx.member.name = name
+    this.broadcastMemberUpdate(ctx.room, ctx.member)
+  }
+
+  // -------------------------------------------------------------------------
+  // Restore after a server restart (§9)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Rebuilds a room from a client's snapshot, or merges the snapshot into a room another client
+   * already rebuilt. A live room that wasn't restored is simply joined.
+   */
+  restore(conn: Connection, code: string, snap: RestoreSnapshot): Result {
+    if (conn.clientId === undefined || conn.name === undefined) return helloRequired()
+    const memberId = deriveMemberId(code, conn.clientId)
+    let room = this.rooms.get(code)
+    if (room && !this.isRestoring(room)) return this.join(conn, code, undefined)
+    if (!room) {
+      if (this.opts.uptimeMs() >= this.opts.restoreWindowMs || this.isRecentlyDeleted(code)) {
+        return notFound
+      }
+      if (this.rooms.size >= this.opts.maxRooms) return maxRooms()
+    }
+
+    if (conn.roomCode !== code) {
+      this.cancelRequest(conn)
+      this.leaveCurrentRoom(conn)
+    }
+    room ??= this.createRestored(code, snap)
+    this.mergeMembers(room, snap)
+    for (const fn of this.events.tabsRestored) fn(room, snap.tabs)
+    const claimed = this.claimHost(room, memberId, snap)
+
+    const existing = room.members.get(memberId)
+    if (this.isBlocked(room, memberId, conn.ip, existing)) return blocked()
+    const member = existing ?? this.addMember(room, memberId, conn)
+    this.attach(room, member, conn, {
+      isNew: existing === undefined,
+      ...(claimed && snap.hostSecret !== undefined ? { hostSecret: snap.hostSecret } : {}),
+    })
+    this.opts.logger.event('room.restored', { members: room.members.size, claimed })
+    return ok
+  }
+
+  private createRestored(code: string, snap: RestoreSnapshot): Room {
+    const room = this.newRoom(code, snap.createdAt, mergeSettings(snap.settings, undefined))
+    room.restoreUntil = this.now() + Math.max(0, this.opts.restoreWindowMs - this.opts.uptimeMs())
+    // No host until someone proves it with a host secret (`claimHost`). If nobody does before the
+    // window closes, the longest-standing online member takes over, as with any vacant host.
+    room.hostMemberId = NO_HOST
+    room.hostEpoch = -1
+    this.rooms.set(code, room)
+    // No automatic hand-over while the host may still come back with their snapshot.
+    this.scheduleHostTransfer(room)
+    this.opts.logger.event('room.recreated', { rooms: this.rooms.size })
+    return room
+  }
+
+  /** Members a snapshot knew about become offline members until they come back. */
+  private mergeMembers(room: Room, snap: RestoreSnapshot): void {
+    for (const m of snap.members) {
+      if (room.members.has(m.memberId) || room.blocked.memberIds.has(m.memberId)) continue
+      const member: Member = {
+        memberId: m.memberId,
+        name: m.name,
+        deviceLabel: m.deviceLabel,
+        ip: '',
+        joinedAt: m.joinedAt,
+        lastSeen: m.lastSeen,
+        connections: new Set(),
+      }
+      room.members.set(m.memberId, member)
+      this.broadcast(room, (viewer) => ({
+        type: 'member:joined',
+        member: memberViewFor(room, member, viewer),
+      }))
+    }
+  }
+
+  /**
+   * A snapshot carrying a genuine host secret makes its sender the host, with their settings and
+   * blocklist, unless someone with a newer secret already did. Returns whether it was accepted.
+   */
+  private claimHost(room: Room, memberId: string, snap: RestoreSnapshot): boolean {
+    if (snap.hostSecret === undefined || !this.isRestoring(room)) return false
+    const epoch = verifyHostSecret(this.opts.hostSecretKey, room.code, memberId, snap.hostSecret)
+    if (epoch === null || epoch <= room.hostEpoch) return false
+
+    const previousId = room.hostMemberId
+    room.hostEpoch = epoch
+    room.hostMemberId = memberId
+    room.hostVacant = false
+    clearHostTimer(room)
+    room.settings = mergeSettings(snap.settings, undefined)
+    room.blocked.memberIds.clear()
+    room.blocked.ips.clear()
+    for (const id of snap.blocked?.memberIds ?? []) room.blocked.memberIds.add(id)
+    for (const ip of snap.blocked?.ips ?? []) room.blocked.ips.add(ip)
+    const settings = room.settings
+    this.broadcast(room, () => ({ type: 'room:settings', settings: structuredClone(settings) }))
+
+    // Anyone on the restored blocklist who got in before the host came back is removed now.
+    for (const m of [...room.members.values()]) {
+      if (m.memberId === memberId) continue
+      const ipBlocked = m.ip !== '' && room.blocked.ips.has(m.ip)
+      if (room.blocked.memberIds.has(m.memberId) || ipBlocked) this.expel(room, m)
+    }
+    for (const req of [...room.joinRequests.values()]) {
+      if (room.blocked.memberIds.has(req.memberId) || room.blocked.ips.has(req.ip)) {
+        this.resolveRequest(room, req, 'denied')
+      }
+    }
+
+    if (previousId !== memberId) {
+      const host = room.members.get(memberId)
+      if (host) this.announceHost(room, host, room.members.get(previousId), 'restored', undefined)
+    }
+    return true
   }
 
   // -------------------------------------------------------------------------
@@ -268,7 +387,7 @@ export class RoomManager {
     const ctx = this.hostContext(conn)
     if (!ctx.ok) return ctx.result
     const { room, member: host } = ctx
-    const target = findByMemberId(room, memberId)
+    const target = room.members.get(memberId)
     if (!target) return memberGone()
     if (target === host) {
       return {
@@ -278,22 +397,17 @@ export class RoomManager {
       }
     }
 
-    room.blocked.clientIds.add(target.clientId)
-    if (blockIp) room.blocked.ips.add(target.ip)
+    room.blocked.memberIds.add(target.memberId)
+    if (blockIp && target.ip !== '') room.blocked.ips.add(target.ip)
     // Pending requests from the same device (or the blocked network) can't be approved any more.
     for (const req of [...room.joinRequests.values()]) {
-      if (req.clientId === target.clientId || (blockIp && req.ip === target.ip)) {
+      if (req.memberId === target.memberId || (blockIp && req.ip === target.ip)) {
         this.resolveRequest(room, req, 'denied')
       }
     }
-
-    const conns = [...target.connections]
-    target.connections.clear()
-    for (const c of conns) {
-      c.roomCode = undefined
-      c.send({ type: 'removed', code: room.code })
-    }
-    this.dropMember(room, target)
+    this.expel(room, target)
+    const blocked = toBlocklist(room)
+    this.sendToHost(room, { type: 'room:blocklist', blocked })
     this.opts.logger.event('member.removed', { blockIp, members: room.members.size })
     return ok
   }
@@ -302,7 +416,7 @@ export class RoomManager {
     const ctx = this.hostContext(conn)
     if (!ctx.ok) return ctx.result
     const { room, member: host } = ctx
-    const target = findByMemberId(room, memberId)
+    const target = room.members.get(memberId)
     if (!target) return memberGone()
     if (target === host) return ok
     if (!isOnline(target)) {
@@ -363,25 +477,62 @@ export class RoomManager {
     this.opts.logger.event('room.destroyed', { reason, rooms: this.rooms.size })
   }
 
-  /** Clears all timers (server shutdown / tests). */
+  /** Forgets every room and timer (server shutdown, tests, and the test-only restart). */
   dispose(): void {
     for (const room of this.rooms.values()) {
       this.clearTimers(room)
       for (const fn of this.events.roomDestroyed) fn(room)
     }
     this.rooms.clear()
+    this.recentlyDeleted.clear()
   }
 
   // -------------------------------------------------------------------------
   // Internals
   // -------------------------------------------------------------------------
 
-  private addMember(room: Room, conn: Connection): Member {
-    const clientId = conn.clientId as string
+  private newRoom(code: string, createdAt: number, settings: RoomSettings): Room {
+    return {
+      code,
+      createdAt,
+      hostMemberId: NO_HOST,
+      hostEpoch: 0,
+      settings,
+      members: new Map(),
+      blocked: { memberIds: new Set(), ips: new Set() },
+      sessions: new Map(),
+      messages: [],
+      messageIndex: new Map(),
+      tombstones: new Set(),
+      tabs: new Map(),
+      joinRequests: new Map(),
+      idleTimer: undefined,
+      hostTransferTimer: undefined,
+      hostVacant: false,
+      restoreUntil: undefined,
+    }
+  }
+
+  private secretFor(room: Room): string {
+    return hostSecretFor(this.opts.hostSecretKey, room.code, room.hostMemberId, room.hostEpoch)
+  }
+
+  private isBlocked(
+    room: Room,
+    memberId: string,
+    ip: string,
+    existing: Member | undefined,
+  ): boolean {
+    // An IP block only stops newcomers: members already in the room from that network stay.
+    return (
+      room.blocked.memberIds.has(memberId) || (existing === undefined && room.blocked.ips.has(ip))
+    )
+  }
+
+  private addMember(room: Room, memberId: string, conn: Connection): Member {
     const now = this.now()
     const member: Member = {
-      clientId,
-      memberId: deriveMemberId(room.code, clientId),
+      memberId,
       name: conn.name ?? 'Anonymous',
       deviceLabel: conn.deviceLabel,
       ip: conn.ip,
@@ -389,7 +540,7 @@ export class RoomManager {
       lastSeen: now,
       connections: new Set(),
     }
-    room.members.set(clientId, member)
+    room.members.set(memberId, member)
     return member
   }
 
@@ -417,15 +568,20 @@ export class RoomManager {
       // The host is back in time: no hand-over.
       clearHostTimer(room)
       room.hostVacant = false
-    } else if (room.hostVacant) {
-      tookOver = room.members.get(room.hostClientId)
-      hostSecret = this.assignHost(room, member)
+    } else if (
+      room.hostVacant ||
+      // A restored room that never learned who its host was, once restoring is over.
+      (room.hostMemberId === NO_HOST && !this.isRestoring(room))
+    ) {
+      tookOver = room.members.get(room.hostMemberId)
+      this.assignHost(room, member)
+      hostSecret = this.secretFor(room)
     }
 
     conn.send({
       type: 'room:joined',
       state: toRoomView(room, member),
-      sessionToken: this.tokenFor(room, member.clientId, opts.sessionToken),
+      sessionToken: this.tokenFor(room, member.memberId, opts.sessionToken),
       ...(hostSecret !== undefined ? { hostSecret } : {}),
     })
 
@@ -446,11 +602,11 @@ export class RoomManager {
   }
 
   private leaveCurrentRoom(conn: Connection): void {
-    const room = conn.roomCode !== undefined ? this.rooms.get(conn.roomCode) : undefined
+    const ctx = this.contextOf(conn)
     conn.roomCode = undefined
-    if (!room || conn.clientId === undefined) return
-    const member = room.members.get(conn.clientId)
-    if (!member || !member.connections.delete(conn)) return
+    if (!ctx) return
+    const { room, member } = ctx
+    if (!member.connections.delete(conn)) return
 
     if (isOnline(member)) return // other tabs of the same device are still here
 
@@ -463,17 +619,28 @@ export class RoomManager {
     this.scheduleIdleIfEmpty(room)
   }
 
+  /** Disconnects a member, tells them they were removed, and drops them from the room. */
+  private expel(room: Room, member: Member): void {
+    const conns = [...member.connections]
+    member.connections.clear()
+    for (const c of conns) {
+      c.roomCode = undefined
+      c.send({ type: 'removed', code: room.code })
+    }
+    this.dropMember(room, member)
+  }
+
   /** Deletes a member and their sessions, and tells everyone. */
   private dropMember(room: Room, member: Member): void {
-    room.members.delete(member.clientId)
-    for (const [token, clientId] of room.sessions) {
-      if (clientId === member.clientId) room.sessions.delete(token)
+    room.members.delete(member.memberId)
+    for (const [token, memberId] of room.sessions) {
+      if (memberId === member.memberId) room.sessions.delete(token)
     }
     this.broadcast(room, () => ({ type: 'member:left', memberId: member.memberId }))
     for (const fn of this.events.memberRemoved) fn(room, member)
   }
 
-  private requestToJoin(room: Room, conn: Connection): Result {
+  private requestToJoin(room: Room, conn: Connection, memberId: string): Result {
     if (!this.requestLimiter.tryHit(conn.ip)) {
       return {
         ok: false,
@@ -485,7 +652,7 @@ export class RoomManager {
     const req: JoinRequest = {
       requestId: randomBytes(12).toString('base64url'),
       conn,
-      clientId: conn.clientId as string,
+      memberId,
       name: conn.name ?? 'Anonymous',
       deviceLabel: conn.deviceLabel,
       ip: conn.ip,
@@ -509,11 +676,11 @@ export class RoomManager {
 
   /** Lets a waiting requester in (host approval, or the room switched to "join instantly"). */
   private admit(room: Room, req: JoinRequest): Result {
-    if (room.blocked.clientIds.has(req.clientId) || room.blocked.ips.has(req.ip)) {
+    if (room.blocked.memberIds.has(req.memberId) || room.blocked.ips.has(req.ip)) {
       this.resolveRequest(room, req, 'denied')
       return ok
     }
-    const existing = room.members.get(req.clientId)
+    const existing = room.members.get(req.memberId)
     if (
       !(existing && isOnline(existing)) &&
       this.onlineCount(room) >= room.settings.maxParticipants
@@ -525,11 +692,11 @@ export class RoomManager {
       }
     }
     this.resolveRequest(room, req, 'approved')
-    const member = existing ?? this.addMember(room, req.conn)
+    const member = existing ?? this.addMember(room, req.memberId, req.conn)
     this.attach(room, member, req.conn, { isNew: existing === undefined })
     // Other tabs of the same device waiting on this room are members now too.
     for (const other of [...room.joinRequests.values()]) {
-      if (other.clientId !== req.clientId) continue
+      if (other.memberId !== req.memberId) continue
       this.resolveRequest(room, other, 'approved')
       this.attach(room, member, other.conn, {})
     }
@@ -575,14 +742,22 @@ export class RoomManager {
     return { ok: true, ...ctx }
   }
 
+  /**
+   * Hands the host role over if the host stays offline. A restored room waits until its restore
+   * window closes, since the host may still come back with their snapshot.
+   */
   private scheduleHostTransfer(room: Room): void {
     if (room.hostTransferTimer) return
-    room.hostTransferTimer = setTimeout(() => {
-      room.hostTransferTimer = undefined
-      const host = room.members.get(room.hostClientId)
-      if (host && isOnline(host)) return
-      this.handOver(room, host, 'timeout')
-    }, this.hostTransferDelayMs)
+    const restoreLeft = room.restoreUntil !== undefined ? room.restoreUntil - this.now() : 0
+    room.hostTransferTimer = setTimeout(
+      () => {
+        room.hostTransferTimer = undefined
+        const host = room.members.get(room.hostMemberId)
+        if (host && isOnline(host)) return
+        this.handOver(room, host, host ? 'timeout' : 'vacant')
+      },
+      Math.max(this.hostTransferDelayMs, restoreLeft),
+    )
     room.hostTransferTimer.unref()
   }
 
@@ -604,14 +779,12 @@ export class RoomManager {
     }
   }
 
-  /** Makes `host` the host and returns their new host secret. */
-  private assignHost(room: Room, host: Member): string {
+  /** Makes `host` the host with a new epoch (older host secrets stop counting). */
+  private assignHost(room: Room, host: Member): void {
     clearHostTimer(room)
     room.hostVacant = false
-    room.hostClientId = host.clientId
-    const secret = randomToken()
-    room.hostSecretHash = sha256Hex(secret)
-    return secret
+    room.hostMemberId = host.memberId
+    room.hostEpoch = Math.max(0, room.hostEpoch + 1)
   }
 
   private setHost(
@@ -620,13 +793,13 @@ export class RoomManager {
     previous: Member | undefined,
     reason: HostChangeReason,
   ): void {
-    const secret = this.assignHost(room, host)
-    this.announceHost(room, host, previous, reason, undefined, secret)
+    this.assignHost(room, host)
+    this.announceHost(room, host, previous, reason, undefined, this.secretFor(room))
   }
 
   /**
    * Tells everyone who the host is now. Each viewer gets their own copy: only the new host's has
-   * IPs, the join requests and the new secret.
+   * IPs, the join requests, the blocklist and the new secret.
    */
   private announceHost(
     room: Room,
@@ -639,7 +812,7 @@ export class RoomManager {
     this.broadcast(
       room,
       (viewer) => {
-        // The new host joining via `attach` already got the secret in `room:joined`.
+        // A new host who arrives via `attach` gets the secret in `room:joined` instead.
         if (viewer === host && secret === undefined) return null
         return {
           type: 'host:changed',
@@ -654,14 +827,14 @@ export class RoomManager {
   }
 
   private sendToHost(room: Room, msg: ServerMessage): void {
-    const host = room.members.get(room.hostClientId)
+    const host = room.members.get(room.hostMemberId)
     if (host) for (const c of host.connections) c.send(msg)
   }
 
-  private tokenFor(room: Room, clientId: string, presented: string | undefined): string {
-    if (presented !== undefined && room.sessions.get(presented) === clientId) return presented
+  private tokenFor(room: Room, memberId: string, presented: string | undefined): string {
+    if (presented !== undefined && room.sessions.get(presented) === memberId) return presented
     const token = randomToken()
-    room.sessions.set(token, clientId)
+    room.sessions.set(token, memberId)
     return token
   }
 
@@ -738,11 +911,6 @@ function mergeSettings(base: RoomSettings, input: Partial<RoomSettings> | undefi
   }
 }
 
-function findByMemberId(room: Room, memberId: string): Member | undefined {
-  for (const m of room.members.values()) if (m.memberId === memberId) return m
-  return undefined
-}
-
 function clearHostTimer(room: Room): void {
   if (room.hostTransferTimer) clearTimeout(room.hostTransferTimer)
   room.hostTransferTimer = undefined
@@ -750,6 +918,18 @@ function clearHostTimer(room: Room): void {
 
 function helloRequired(): Result {
   return { ok: false, code: 'hello_required', message: 'Send hello first.' }
+}
+
+function maxRooms(): Result {
+  return {
+    ok: false,
+    code: 'max_rooms',
+    message: 'The server is at capacity right now. Please try again in a few minutes.',
+  }
+}
+
+function blocked(): Result {
+  return { ok: false, code: 'blocked', message: 'You were removed from this room.' }
 }
 
 function requestGone(): Result {

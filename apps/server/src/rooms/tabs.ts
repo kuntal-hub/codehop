@@ -1,4 +1,11 @@
-import { LIMITS, LOCK_RELEASE_DELAY_MS, type ClientMessageOf } from '@codeshare/shared'
+import {
+  LIMITS,
+  LOCK_RELEASE_DELAY_MS,
+  utf8ByteLength,
+  type ClientMessageOf,
+  type TabMeta,
+} from '@codeshare/shared'
+import { SERVER_FULL_MESSAGE, type ContentBudget } from '../budget'
 import type { Logger } from '../log'
 import type { Result, RoomManager } from './RoomManager'
 import { isOnline, type Connection, type Member, type Room, type StoredTab } from './types'
@@ -35,6 +42,7 @@ export class TabService {
   constructor(
     private readonly rooms: RoomManager,
     private readonly content: TabContentStore,
+    private readonly budget: ContentBudget,
     private readonly logger: Logger,
     opts: TabServiceOptions = {},
   ) {
@@ -50,11 +58,14 @@ export class TabService {
     // Their tabs stay in the room; the host can close them.
     rooms.events.memberRemoved.add((room, member) => {
       for (const tab of room.tabs.values()) {
-        if (tab.ownerClientId === member.clientId) this.setLocked(room, tab, false)
+        if (tab.ownerId === member.memberId) this.setLocked(room, tab, false)
       }
     })
     rooms.events.roomDestroyed.add((room) => {
       this.closeAll(room)
+    })
+    rooms.events.tabsRestored.add((room, tabs) => {
+      this.restoreTabs(room, tabs)
     })
   }
 
@@ -65,7 +76,7 @@ export class TabService {
 
     const existing = room.tabs.get(msg.id)
     if (existing) {
-      if (existing.ownerClientId !== member.clientId) {
+      if (existing.ownerId !== member.memberId) {
         return { ok: false, code: 'forbidden', message: 'Tab id already in use.' }
       }
       // Resent create (e.g. after a reconnect): acknowledge with the stored tab.
@@ -79,16 +90,19 @@ export class TabService {
         message: `A room can have at most ${String(LIMITS.maxTabs)} tabs.`,
       }
     }
+    if (msg.content !== undefined && !this.budget.fits(utf8ByteLength(msg.content))) {
+      return { ok: false, code: 'server_full', message: SERVER_FULL_MESSAGE }
+    }
 
     const tab: StoredTab = {
       id: msg.id,
       title: msg.title,
       language: msg.language,
-      ownerClientId: member.clientId,
       ownerId: member.memberId,
       locked: false,
       createdAt: this.now(),
       releaseTimer: undefined,
+      awaitingContent: false,
     }
     room.tabs.set(tab.id, tab)
     this.content.openTab(room.code, tab.id, msg.content)
@@ -102,7 +116,7 @@ export class TabService {
     if (!found.ok) return found.result
     const { room, member, tab } = found
     // Anyone may rename or re-language an unlocked tab; a locked one only by its owner (or host).
-    if (tab.locked && tab.ownerClientId !== member.clientId && !isHost(room, member)) {
+    if (tab.locked && tab.ownerId !== member.memberId && !isHost(room, member)) {
       return { ok: false, code: 'forbidden', message: 'This tab is locked.' }
     }
     if (msg.title !== undefined) tab.title = msg.title
@@ -115,7 +129,7 @@ export class TabService {
     const found = this.find(conn, id)
     if (!found.ok) return found.result
     const { room, member, tab } = found
-    if (tab.ownerClientId !== member.clientId && !isHost(room, member)) {
+    if (tab.ownerId !== member.memberId && !isHost(room, member)) {
       return {
         ok: false,
         code: 'forbidden',
@@ -131,7 +145,7 @@ export class TabService {
     const found = this.find(conn, id)
     if (!found.ok) return found.result
     const { room, member, tab } = found
-    if (tab.ownerClientId !== member.clientId) {
+    if (tab.ownerId !== member.memberId) {
       return { ok: false, code: 'forbidden', message: 'Only the owner can lock a tab.' }
     }
     this.setLocked(room, tab, true)
@@ -143,7 +157,7 @@ export class TabService {
     const found = this.find(conn, id)
     if (!found.ok) return found.result
     const { room, member, tab } = found
-    if (tab.ownerClientId !== member.clientId && !isHost(room, member)) {
+    if (tab.ownerId !== member.memberId && !isHost(room, member)) {
       return { ok: false, code: 'forbidden', message: 'Only the owner or the host can unlock.' }
     }
     this.setLocked(room, tab, false)
@@ -155,7 +169,7 @@ export class TabService {
     const ctx = this.rooms.contextOf(conn)
     if (!ctx) return notInRoom
     for (const tab of ctx.room.tabs.values()) {
-      if (tab.ownerClientId === ctx.member.clientId) this.setLocked(ctx.room, tab, locked)
+      if (tab.ownerId === ctx.member.memberId) this.setLocked(ctx.room, tab, locked)
     }
     return ok
   }
@@ -195,20 +209,72 @@ export class TabService {
 
   private scheduleLockRelease(room: Room, member: Member): void {
     for (const tab of room.tabs.values()) {
-      if (!tab.locked || tab.ownerClientId !== member.clientId || tab.releaseTimer) continue
-      tab.releaseTimer = setTimeout(() => {
-        tab.releaseTimer = undefined
-        const owner = room.members.get(tab.ownerClientId)
-        if (room.tabs.get(tab.id) !== tab || (owner && isOnline(owner))) return
-        this.setLocked(room, tab, false)
-      }, this.lockReleaseMs)
-      tab.releaseTimer.unref()
+      if (tab.ownerId === member.memberId) this.scheduleRelease(room, tab)
     }
+  }
+
+  /** Unlocks `tab` in 60 s unless its owner is online by then (§8). */
+  private scheduleRelease(room: Room, tab: StoredTab): void {
+    if (!tab.locked || tab.releaseTimer) return
+    tab.releaseTimer = setTimeout(() => {
+      tab.releaseTimer = undefined
+      const owner = room.members.get(tab.ownerId)
+      if (room.tabs.get(tab.id) !== tab || (owner && isOnline(owner))) return
+      this.setLocked(room, tab, false)
+    }, this.lockReleaseMs)
+    tab.releaseTimer.unref()
+  }
+
+  /**
+   * Adds the tabs a restore snapshot knew about (§9). The room keeps the 10 earliest overall; new
+   * ones start empty and are filled by the first member whose editor reconnects with a copy.
+   */
+  private restoreTabs(room: Room, incoming: TabMeta[]): void {
+    const fresh = incoming.filter((t) => !room.tabs.has(t.id))
+    if (fresh.length === 0) return
+    const byAge = (a: { createdAt: number; id: string }, b: { createdAt: number; id: string }) =>
+      a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1)
+    const keep = new Set(
+      [...room.tabs.values(), ...fresh]
+        .sort(byAge)
+        .slice(0, LIMITS.maxTabs)
+        .map((t) => t.id),
+    )
+    for (const tab of [...room.tabs.values()]) if (!keep.has(tab.id)) this.remove(room, tab)
+
+    const added: StoredTab[] = []
+    for (const meta of fresh) {
+      if (!keep.has(meta.id)) continue
+      const tab: StoredTab = {
+        id: meta.id,
+        title: meta.title,
+        language: meta.language,
+        ownerId: meta.ownerId,
+        locked: meta.lockedBy !== undefined,
+        createdAt: meta.createdAt,
+        releaseTimer: undefined,
+        awaitingContent: true,
+      }
+      room.tabs.set(tab.id, tab)
+      this.content.openTab(room.code, tab.id)
+      added.push(tab)
+    }
+    // Keep creation order.
+    const ordered = [...room.tabs.values()].sort(byAge)
+    room.tabs.clear()
+    for (const t of ordered) room.tabs.set(t.id, t)
+
+    for (const tab of added) {
+      const owner = room.members.get(tab.ownerId)
+      if (!owner || !isOnline(owner)) this.scheduleRelease(room, tab)
+      this.rooms.broadcast(room, () => ({ type: 'tab:created', tab: toTabView(tab) }))
+    }
+    this.logger.event('tab.restored', { added: added.length, tabs: room.tabs.size })
   }
 
   private cancelLockRelease(room: Room, member: Member): void {
     for (const tab of room.tabs.values()) {
-      if (tab.ownerClientId === member.clientId) clearReleaseTimer(tab)
+      if (tab.ownerId === member.memberId) clearReleaseTimer(tab)
     }
   }
 

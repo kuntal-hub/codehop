@@ -91,6 +91,16 @@ export class CollabManager {
     this.changed()
   }
 
+  /** Closes the shared socket but keeps every document (the page is hidden for a long time). */
+  pause(): void {
+    this.socket?.disconnect()
+  }
+
+  /** Reconnects after `pause`; every open tab signs in and syncs again. */
+  resume(): void {
+    void this.socket?.connect()
+  }
+
   leave(): void {
     for (const id of [...this.docs.keys()]) this.close(id)
     this.socket?.destroy()

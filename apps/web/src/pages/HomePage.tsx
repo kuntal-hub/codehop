@@ -5,6 +5,7 @@ import { Codicon } from '@/components/Codicon'
 import { NameField } from '@/components/NameField'
 import { RoomCodeInput } from '@/components/RoomCodeInput'
 import { StatusBar } from '@/components/shell/StatusBar'
+import { WakeBanner } from '@/components/WakeBanner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tooltip } from '@/components/ui/tooltip'
@@ -82,6 +83,8 @@ export function HomePage() {
               Share text and code instantly. Nothing is stored. When the room ends, it&apos;s gone.
             </p>
           </header>
+
+          <WakeBanner />
 
           <div className="mx-auto mb-8 max-w-sm">
             <NameField draft={nameDraft} setDraft={setNameDraft} autoFocus={savedName === null} />

@@ -256,7 +256,7 @@ describe('host hand-over', () => {
     expect(forBen.hostMemberId).toBe(state.you)
     expect(forBen.view.viewerRole).toBe('host')
     if (forBen.view.viewerRole !== 'host') throw new Error('unreachable')
-    expect(forBen.view.hostSecret).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(forBen.view.hostSecret).toMatch(/^\d+\.[A-Za-z0-9_-]{43}$/)
     expect(forBen.view.members.map((m) => m.ip)).toEqual(['10.0.0.1', '10.0.0.2'])
 
     const forAna = await ana.next('host:changed')
@@ -326,7 +326,7 @@ describe('host hand-over', () => {
     const joined = await benAgain.joinRoom(code)
     expect(joined.state.viewerRole).toBe('host')
     expect(joined.state.hostMemberId).toBe(state.you)
-    expect(joined.hostSecret).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(joined.hostSecret).toMatch(/^\d+\.[A-Za-z0-9_-]{43}$/)
   })
 })
 

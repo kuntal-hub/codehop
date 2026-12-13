@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { PATHS } from '@codeshare/shared'
+import { ContentBudget } from './budget'
 import { normalizeOrigin, type ServerConfig } from './config'
 import { createCollabServer, type CollabServer } from './collab/collabServer'
 import { createControlServer } from './control/controlServer'
@@ -9,36 +10,69 @@ import { createLogger, type Logger } from './log'
 import { RoomManager } from './rooms/RoomManager'
 import { TabService } from './rooms/tabs'
 
+/** Test-only (ENABLE_TEST_RESET=1): wipes all state, as if the process had restarted. */
+export const TEST_RESTART_PATH = '/__test/restart'
+
 export interface App {
   server: Server
   rooms: RoomManager
   collab: CollabServer
-  bootId: string
+  budget: ContentBudget
+  /** Changes on every (simulated) restart. */
+  readonly bootId: string
   logger: Logger
   /** Starts listening; resolves with the bound port. */
   listen(port?: number): Promise<number>
+  /** Forgets every room and drops every socket, with a new bootId (test-only restart). */
+  simulateRestart(): void
   close(): Promise<void>
 }
 
 export function createApp(config: ServerConfig): App {
-  const bootId = randomUUID()
-  const startedAt = Date.now()
+  let bootId = randomUUID()
+  let startedAt = Date.now()
+  const uptimeMs = () => Date.now() - startedAt
   const logger = createLogger(config.logLevel)
   const allowed = new Set(config.allowedOrigins)
   const isAllowedOrigin = (origin: string | undefined): origin is string =>
     origin !== undefined && allowed.has(normalizeOrigin(origin))
+  if (config.hostSecretKeyEphemeral) logger.event('config.ephemeral_host_key', {})
 
+  const budget = new ContentBudget(config.contentBudgetBytes)
   const rooms = new RoomManager({
     maxRooms: config.maxRooms,
     roomIdleTtlMs: config.roomIdleTtlMs,
     hostTransferDelayMs: config.hostTransferMs,
     joinRequestTtlMs: config.joinRequestTtlMs,
     joinRequestLimit: config.rateLimits.joinRequests,
+    hostSecretKey: config.hostSecretKey,
+    restoreWindowMs: config.restoreWindowMs,
+    uptimeMs,
     logger,
   })
-  const collab = createCollabServer({ config, rooms, logger })
-  const tabs = new TabService(rooms, collab, logger, { lockReleaseMs: config.lockReleaseMs })
-  const control = createControlServer({ config, rooms, tabs, logger, bootId, startedAt })
+  const collab = createCollabServer({ config, rooms, budget, logger })
+  const tabs = new TabService(rooms, collab, budget, logger, {
+    lockReleaseMs: config.lockReleaseMs,
+  })
+  const control = createControlServer({
+    config,
+    rooms,
+    tabs,
+    budget,
+    logger,
+    bootId: () => bootId,
+    uptimeMs,
+  })
+
+  function simulateRestart(): void {
+    control.disconnectAll()
+    collab.disconnectAll()
+    rooms.dispose()
+    budget.reset()
+    bootId = randomUUID()
+    startedAt = Date.now()
+    logger.event('server.test_restart', {})
+  }
 
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const origin = req.headers.origin
@@ -56,13 +90,14 @@ export function createApp(config: ServerConfig): App {
       return
     }
     if ((req.method === 'GET' || req.method === 'HEAD') && path === PATHS.health) {
-      const body = JSON.stringify({
-        ok: true,
-        bootId,
-        uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
-      })
+      const body = JSON.stringify({ ok: true, bootId, uptimeSec: Math.floor(uptimeMs() / 1000) })
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
       res.end(req.method === 'HEAD' ? undefined : body)
+      return
+    }
+    if (config.enableTestReset && req.method === 'POST' && path === TEST_RESTART_PATH) {
+      simulateRestart()
+      res.writeHead(204).end()
       return
     }
     res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found')
@@ -94,8 +129,12 @@ export function createApp(config: ServerConfig): App {
     server,
     rooms,
     collab,
-    bootId,
+    budget,
+    get bootId() {
+      return bootId
+    },
     logger,
+    simulateRestart,
     listen(port = config.port) {
       return new Promise((resolve, reject) => {
         server.once('error', reject)

@@ -6,6 +6,7 @@ import {
   applyEdited,
   applyIncoming,
   mergeJoined,
+  mergeRestored,
   type ChatEntry,
 } from '@/store/chatModel'
 import { useRoom } from '@/store/room'
@@ -86,11 +87,18 @@ export function signalTyping(): void {
 // Server events
 // ---------------------------------------------------------------------------
 
-/** After (re)joining: adopt the server history, then flush the outbox. */
-export function onRoomJoined(state: RoomView): void {
+/**
+ * After (re)joining: adopt the server history, then flush the outbox. After restoring a room the
+ * server had lost, keep the union instead: our copy is what is being restored.
+ */
+export function onRoomJoined(state: RoomView, restoring = false): void {
   const local = chatRoomCode === state.code ? useChat.getState() : { messages: [], queued: [] }
   chatRoomCode = state.code
-  const messages = mergeJoined(state.messages, state.tombstones, local.messages)
+  const messages = (restoring ? mergeRestored : mergeJoined)(
+    state.messages,
+    state.tombstones,
+    local.messages,
+  )
   useChat.setState({ messages, queued: [], typing: {} })
 
   for (const m of messages) {

@@ -1,4 +1,5 @@
-import { LIMITS } from '@codeshare/shared'
+import { LIMITS, MAX_TOMBSTONES, utf8ByteLength, type ChatMessage } from '@codeshare/shared'
+import { SERVER_FULL_MESSAGE, type ContentBudget } from '../budget'
 import { ulid } from '../crypto'
 import type { Logger } from '../log'
 import type { HostChangeReason, Result, RoomManager } from './RoomManager'
@@ -20,14 +21,16 @@ function hostChangeText(
       return `${was} has been away for a minute. ${host} is now the host.`
     case 'vacant':
       return `${host} is now the host.`
+    case 'restored':
+      return `${host} is back as the host.`
   }
 }
 
-/** Deleted ids kept beyond the message window, so restores (phase 5) can't resurrect them. */
-const MAX_TOMBSTONES = 1000
-
 const notInRoom: Result = { ok: false, code: 'not_in_room', message: 'Join a room first.' }
+const serverFull: Result = { ok: false, code: 'server_full', message: SERVER_FULL_MESSAGE }
 const ok: Result = { ok: true }
+
+const sizeOf = (m: StoredMessage): number => (m.deleted ? 0 : utf8ByteLength(m.text))
 
 /**
  * Chat on top of the room layer. Messages are kept in memory only and never logged.
@@ -38,11 +41,17 @@ const ok: Result = { ok: true }
 export class ChatService {
   constructor(
     private readonly rooms: RoomManager,
+    private readonly budget: ContentBudget,
     private readonly logger: Logger,
     private readonly now: () => number = Date.now,
   ) {
     rooms.events.hostChanged.add((room, host, previous, reason) => {
       this.announce(room, host, hostChangeText(host.name, previous?.name, reason))
+    })
+    rooms.events.roomDestroyed.add((room) => {
+      let bytes = 0
+      for (const m of room.messages) bytes += sizeOf(m)
+      this.budget.add(-bytes)
     })
   }
 
@@ -50,7 +59,6 @@ export class ChatService {
   private announce(room: Room, subject: Member, text: string): void {
     const message: StoredMessage = {
       id: ulid(this.now()),
-      authorClientId: '',
       authorId: subject.memberId,
       authorName: subject.name,
       text,
@@ -60,9 +68,7 @@ export class ChatService {
       deleted: false,
       system: true,
     }
-    room.messages.push(message)
-    room.messageIndex.set(message.id, message)
-    trimHistory(room)
+    this.store(room, message)
     const view = toChatView(message)
     this.rooms.broadcast(room, () => ({ type: 'chat:message', message: view }))
   }
@@ -78,16 +84,16 @@ export class ChatService {
     }
     const existing = room.messageIndex.get(id)
     if (existing) {
-      if (existing.authorClientId !== member.clientId) {
+      if (existing.authorId !== member.memberId || existing.system) {
         return { ok: false, code: 'forbidden', message: 'Message id already in use.' }
       }
       conn.send({ type: 'chat:message', message: toChatView(existing) })
       return ok
     }
+    if (!this.budget.fits(utf8ByteLength(text))) return serverFull
 
     const message: StoredMessage = {
       id,
-      authorClientId: member.clientId,
       authorId: member.memberId,
       authorName: member.name,
       text,
@@ -97,9 +103,7 @@ export class ChatService {
       deleted: false,
       system: false,
     }
-    room.messages.push(message)
-    room.messageIndex.set(id, message)
-    trimHistory(room)
+    this.store(room, message)
 
     const view = toChatView(message)
     this.rooms.broadcast(room, () => ({ type: 'chat:message', message: view }))
@@ -115,9 +119,12 @@ export class ChatService {
     if (!message || message.deleted) {
       return { ok: false, code: 'not_found', message: 'That message no longer exists.' }
     }
-    if (message.authorClientId !== member.clientId) {
+    if (message.authorId !== member.memberId || message.system) {
       return { ok: false, code: 'forbidden', message: 'You can only edit your own messages.' }
     }
+    const delta = utf8ByteLength(text) - sizeOf(message)
+    if (!this.budget.fits(delta)) return serverFull
+    this.budget.add(delta)
     message.text = text
     message.editedAt = this.now()
     message.version++
@@ -138,14 +145,11 @@ export class ChatService {
     if (!message) {
       return { ok: false, code: 'not_found', message: 'That message no longer exists.' }
     }
-    if (message.authorClientId !== member.clientId && !isHost(room, member)) {
+    const isAuthor = message.authorId === member.memberId && !message.system
+    if (!isAuthor && !isHost(room, member)) {
       return { ok: false, code: 'forbidden', message: 'You can only delete your own messages.' }
     }
-    message.text = ''
-    message.deleted = true
-    message.version++
-    room.tombstones.add(id)
-    trimTombstones(room)
+    this.markDeleted(room, message)
     this.rooms.broadcast(room, () => ({ type: 'chat:deleted', id }))
     return ok
   }
@@ -160,12 +164,113 @@ export class ChatService {
     )
     return ok
   }
-}
 
-function trimHistory(room: Room): void {
-  while (room.messages.length > LIMITS.maxMessages) {
-    const dropped = room.messages.shift()
-    if (dropped) room.messageIndex.delete(dropped.id)
+  /**
+   * Merges one batch of a restoring client's chat history (§9): union by id, the higher version
+   * wins, and a deletion always wins. Everyone else is sent what was new to them.
+   */
+  restoreBatch(
+    conn: Connection,
+    code: string,
+    messages: ChatMessage[],
+    tombstones: string[],
+  ): Result {
+    const ctx = this.rooms.contextOf(conn)
+    if (ctx?.room.code !== code) return notInRoom
+    const { room } = ctx
+    if (!this.rooms.isRestoring(room)) {
+      return { ok: false, code: 'forbidden', message: 'This room is no longer being restored.' }
+    }
+
+    const added: StoredMessage[] = []
+    const edited: StoredMessage[] = []
+    const deleted: string[] = []
+    const dead = new Set([...tombstones, ...messages.filter((m) => m.deleted).map((m) => m.id)])
+
+    for (const incoming of messages) {
+      const existing = room.messageIndex.get(incoming.id)
+      if (!existing) {
+        const message: StoredMessage = {
+          id: incoming.id,
+          authorId: incoming.authorId,
+          authorName: incoming.authorName,
+          text: dead.has(incoming.id) ? '' : incoming.text,
+          createdAt: incoming.createdAt,
+          editedAt: incoming.editedAt,
+          version: incoming.version,
+          deleted: dead.has(incoming.id) || room.tombstones.has(incoming.id),
+          system: incoming.system === true,
+        }
+        if (message.deleted) message.text = ''
+        room.messages.push(message)
+        room.messageIndex.set(message.id, message)
+        this.budget.add(sizeOf(message))
+        added.push(message)
+      } else if (
+        !existing.deleted &&
+        !dead.has(incoming.id) &&
+        incoming.version > existing.version
+      ) {
+        this.budget.add(utf8ByteLength(incoming.text) - sizeOf(existing))
+        existing.text = incoming.text
+        existing.editedAt = incoming.editedAt
+        existing.version = incoming.version
+        edited.push(existing)
+      }
+    }
+    for (const id of dead) {
+      const message = room.messageIndex.get(id)
+      if (message && !message.deleted && !added.includes(message)) {
+        this.markDeleted(room, message)
+        deleted.push(id)
+      } else {
+        room.tombstones.add(id)
+      }
+    }
+    // ULIDs sort by time, so this restores chronological order after inserting older messages.
+    room.messages.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    this.trimHistory(room)
+    trimTombstones(room)
+
+    for (const m of added) {
+      if (!room.messageIndex.has(m.id)) continue // trimmed away
+      const view = toChatView(m)
+      this.rooms.broadcast(room, () => ({ type: 'chat:message', message: view }), conn)
+    }
+    for (const m of edited) {
+      const view = toChatView(m)
+      this.rooms.broadcast(room, () => ({ type: 'chat:edited', message: view }), conn)
+    }
+    for (const id of deleted) {
+      this.rooms.broadcast(room, () => ({ type: 'chat:deleted', id }), conn)
+    }
+    this.logger.event('chat.restored', { added: added.length, messages: room.messages.length })
+    return ok
+  }
+
+  private store(room: Room, message: StoredMessage): void {
+    room.messages.push(message)
+    room.messageIndex.set(message.id, message)
+    this.budget.add(sizeOf(message))
+    this.trimHistory(room)
+  }
+
+  private markDeleted(room: Room, message: StoredMessage): void {
+    this.budget.add(-sizeOf(message))
+    message.text = ''
+    message.deleted = true
+    message.version++
+    room.tombstones.add(message.id)
+    trimTombstones(room)
+  }
+
+  private trimHistory(room: Room): void {
+    while (room.messages.length > LIMITS.maxMessages) {
+      const dropped = room.messages.shift()
+      if (!dropped) break
+      room.messageIndex.delete(dropped.id)
+      this.budget.add(-sizeOf(dropped))
+    }
   }
 }
 

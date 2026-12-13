@@ -1,4 +1,4 @@
-import { clientIdSchema, tokenSchema } from '@codeshare/shared'
+import { clientIdSchema, hostSecretSchema, tokenSchema } from '@codeshare/shared'
 import { z } from 'zod'
 import { local, session } from './storage'
 
@@ -34,7 +34,7 @@ export function saveDisplayName(name: string): void {
 
 const roomSessionSchema = z.object({
   sessionToken: tokenSchema,
-  hostSecret: tokenSchema.optional(),
+  hostSecret: hostSecretSchema.optional(),
 })
 export type RoomSession = z.infer<typeof roomSessionSchema>
 

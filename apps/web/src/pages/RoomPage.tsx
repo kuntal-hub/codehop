@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
 import { Codicon } from '@/components/Codicon'
 import { StatusBar } from '@/components/shell/StatusBar'
+import { WakeBanner } from '@/components/WakeBanner'
 import { Button } from '@/components/ui/button'
 import { clearRoomError, joinRoom, leaveRoom } from '@/lib/session'
 import { useConnection } from '@/store/connection'
@@ -81,6 +82,7 @@ export function RoomPage() {
   const info = useRoom((s) => s.info)
   const error = useRoom((s) => s.error)
   const waiting = useRoom((s) => s.waiting)
+  const reconnecting = useRoom((s) => s.reconnecting)
   const connected = useConnection((s) => s.status === 'connected')
 
   useEffect(() => {
@@ -141,6 +143,31 @@ export function RoomPage() {
     )
   }
 
+  if (reconnecting) {
+    return (
+      <Centered>
+        <Codicon name="loading" className="codicon-modifier-spin text-3xl!" />
+        <h1 className="text-fg-strong text-lg" data-testid="room-reconnecting">
+          Reconnecting to the room…
+        </h1>
+        <p className="text-muted">
+          The server restarted. <span className="font-mono">{formatRoomCode(code)}</span> comes back
+          as soon as someone who still has it open reconnects.
+        </p>
+        <Button
+          variant="secondary"
+          size="touch"
+          onClick={() => {
+            leaveRoom()
+            void navigate('/')
+          }}
+        >
+          Cancel
+        </Button>
+      </Centered>
+    )
+  }
+
   if (waiting) {
     return (
       <Centered>
@@ -168,6 +195,7 @@ export function RoomPage() {
 
   return (
     <Centered>
+      <WakeBanner />
       <Codicon name="loading" className="codicon-modifier-spin text-3xl!" />
       <p className="text-fg">
         {connected ? 'Joining' : 'Connecting to'}{' '}

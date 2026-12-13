@@ -22,6 +22,12 @@ export const memberIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16}$/)
 /** 32 random bytes, base64url without padding. */
 export const tokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
 
+/**
+ * Proves the host role, also after a server restart: `<epoch>.<HMAC>`, where the HMAC covers the
+ * room code, the host's memberId and the epoch (bumped on every host change) under a server key.
+ */
+export const hostSecretSchema = z.string().regex(/^\d{1,9}\.[A-Za-z0-9_-]{43}$/)
+
 /** Id of a pending join request (12 random bytes, base64url). */
 export const requestIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16}$/)
 
@@ -103,6 +109,13 @@ export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
 
 export const roleSchema = z.enum(['host', 'member'])
 
+/** Bounds for lists that only grow while a room lives. */
+/** Limits on what a restore snapshot may carry (§9). */
+export const MAX_BLOCKED = 200
+export const MAX_KNOWN_MEMBERS = 200
+/** Deleted message ids kept beyond the message window, so restores can't resurrect them. */
+export const MAX_TOMBSTONES = 1000
+
 // ---------------------------------------------------------------------------
 // Views (what the server sends about a room). Non-host views are strict objects
 // with no `ip` field, so an IP can never be smuggled through a member view.
@@ -132,6 +145,12 @@ export const joinRequestViewSchema = z.strictObject({
   expiresAt: z.number(),
 })
 
+/** Removed members and blocked IPs. Host only (it contains IPs). */
+export const blocklistSchema = z.object({
+  memberIds: z.array(memberIdSchema).max(MAX_BLOCKED),
+  ips: z.array(z.string().max(64)).max(MAX_BLOCKED),
+})
+
 /** Who's who after the host changed, as seen by one viewer. Only the host's copy has IPs. */
 export const hostChangeViewSchema = z.discriminatedUnion('viewerRole', [
   z.object({ viewerRole: z.literal('member'), members: z.array(memberViewSchema) }),
@@ -140,7 +159,8 @@ export const hostChangeViewSchema = z.discriminatedUnion('viewerRole', [
     members: z.array(hostMemberViewSchema),
     joinRequests: z.array(joinRequestViewSchema),
     /** Fresh secret proving host status (§3); the previous host's no longer works. */
-    hostSecret: tokenSchema,
+    hostSecret: hostSecretSchema,
+    blocked: blocklistSchema,
   }),
 ])
 
@@ -170,8 +190,34 @@ export const roomViewSchema = z.discriminatedUnion('viewerRole', [
     viewerRole: z.literal('host'),
     members: z.array(hostMemberViewSchema),
     joinRequests: z.array(joinRequestViewSchema),
+    blocked: blocklistSchema,
   }),
 ])
+
+/**
+ * What a client remembers about a room, sent to bring it back after a server restart (§9). Chat
+ * history follows separately in `room:restore:chat` batches (it can be far larger than a frame).
+ */
+export const restoreSnapshotSchema = z.object({
+  createdAt: z.number(),
+  settings: roomSettingsSchema,
+  hostMemberId: memberIdSchema,
+  /** Only the host has one; it is what makes the server trust settings and the blocklist. */
+  hostSecret: hostSecretSchema.optional(),
+  members: z
+    .array(
+      z.strictObject({
+        memberId: memberIdSchema,
+        name: z.string().max(LIMITS.maxNameLength),
+        deviceLabel: z.string().max(LIMITS.maxDeviceLabelLength),
+        joinedAt: z.number(),
+        lastSeen: z.number(),
+      }),
+    )
+    .max(MAX_KNOWN_MEMBERS),
+  tabs: z.array(tabMetaSchema).max(LIMITS.maxTabs),
+  blocked: blocklistSchema.optional(),
+})
 
 export const errorCodeSchema = z.enum([
   'not_found',
@@ -185,6 +231,8 @@ export const errorCodeSchema = z.enum([
   'already_in_room',
   'forbidden',
   'limit_reached',
+  /** The server-wide content budget is used up. */
+  'server_full',
   'server_error',
 ])
 
@@ -209,6 +257,19 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     sessionToken: tokenSchema.optional(),
   }),
   z.object({ type: z.literal('room:join:cancel') }),
+  /** Bring a room back after a server restart (§9), or join it if someone already did. */
+  z.object({
+    type: z.literal('room:restore'),
+    code: roomCodeSchema,
+    snapshot: restoreSnapshotSchema,
+  }),
+  /** Chat history for a room this socket just restored, in frames of < 512 KB. */
+  z.object({
+    type: z.literal('room:restore:chat'),
+    code: roomCodeSchema,
+    messages: z.array(chatMessageSchema).max(LIMITS.maxMessages),
+    tombstones: z.array(ulidSchema).max(MAX_TOMBSTONES),
+  }),
   z.object({ type: z.literal('room:leave') }),
   z.object({ type: z.literal('heartbeat') }),
   z.object({ type: z.literal('me:rename'), name: displayNameSchema }),
@@ -252,12 +313,14 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('welcome'),
     bootId: z.string(),
     uptimeSec: z.number(),
+    /** Rooms can be restored while `uptimeSec` is below this. */
+    restoreWindowSec: z.number(),
   }),
   z.object({
     type: z.literal('room:joined'),
     state: roomViewSchema,
     sessionToken: tokenSchema,
-    hostSecret: tokenSchema.optional(),
+    hostSecret: hostSecretSchema.optional(),
   }),
   z.object({
     type: z.literal('room:error'),
@@ -292,6 +355,8 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     view: hostChangeViewSchema,
   }),
   z.object({ type: z.literal('room:settings'), settings: roomSettingsSchema }),
+  /** Host only: the blocklist changed. */
+  z.object({ type: z.literal('room:blocklist'), blocked: blocklistSchema }),
   /** You were removed by the host (and can't rejoin). */
   z.object({ type: z.literal('removed'), code: roomCodeSchema }),
   /** The host deleted the room. */
@@ -314,7 +379,7 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
 export const collabStatelessSchema = z.object({
   event: z.literal('rejected'),
   /** Why the server refused an edit: the tab is locked, or it would exceed the size limit. */
-  reason: z.enum(['locked', 'too_large']),
+  reason: z.enum(['locked', 'too_large', 'server_full']),
 })
 
 // ---------------------------------------------------------------------------
@@ -333,6 +398,8 @@ export type ChatMessage = z.infer<typeof chatMessageSchema>
 export type TabMeta = z.infer<typeof tabMetaSchema>
 export type JoinRequestView = z.infer<typeof joinRequestViewSchema>
 export type HostChangeView = z.infer<typeof hostChangeViewSchema>
+export type Blocklist = z.infer<typeof blocklistSchema>
+export type RestoreSnapshot = z.infer<typeof restoreSnapshotSchema>
 export type CollabStateless = z.infer<typeof collabStatelessSchema>
 
 export type ClientMessage = z.infer<typeof clientMessageSchema>

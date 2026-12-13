@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { ErrorCode, JoinRequestView, RoomSettings } from '@codeshare/shared'
+import type { Blocklist, ErrorCode, JoinRequestView, RoomSettings } from '@codeshare/shared'
 import type { MemberInfo, RoomInfo } from './roomModel'
 
 /** What the user wants: replayed after every (re)connect until it succeeds or fails. */
@@ -23,6 +23,10 @@ interface RoomState {
   waiting: boolean
   /** Host only: people waiting to join. */
   joinRequests: JoinRequestView[]
+  /** Host only: who is blocked (kept so the room can be restored after a server restart). */
+  blocked: Blocklist | null
+  /** The server restarted and lost the room: waiting for a member to bring it back (§9). */
+  reconnecting: boolean
 }
 
 export const useRoom = create<RoomState>(() => ({
@@ -32,6 +36,8 @@ export const useRoom = create<RoomState>(() => ({
   error: null,
   waiting: false,
   joinRequests: [],
+  blocked: null,
+  reconnecting: false,
 }))
 
 /** State for "not in any room". */
@@ -42,4 +48,6 @@ export const EMPTY_ROOM = {
   error: null,
   waiting: false,
   joinRequests: [],
+  blocked: null,
+  reconnecting: false,
 } as const satisfies RoomState

@@ -67,7 +67,9 @@ function onRejected(tabId: string, reason: RejectReason): void {
   const why =
     reason === 'locked'
       ? `${tab ? memberName(tab.ownerId) : 'The owner'} locked the tab`
-      : `a tab can't be larger than ${String(LIMITS.maxTabBytes / 1024 / 1024)} MB`
+      : reason === 'server_full'
+        ? 'the server is full right now'
+        : `a tab can't be larger than ${String(LIMITS.maxTabBytes / 1024 / 1024)} MB`
   toast.warning(`Your last edits to ${title} weren't saved: ${why}.`, { id: `rejected-${tabId}` })
 }
 
@@ -107,6 +109,15 @@ export function resetTabs(): void {
   pendingCreates.clear()
   useTabs.setState({ tabs: [], activeId: null })
   collab?.leave()
+}
+
+/** The page has been hidden for a long time: let the server sleep (see lifecycle). */
+export function pauseCollab(): void {
+  collab?.pause()
+}
+
+export function resumeCollab(): void {
+  collab?.resume()
 }
 
 export function onNameChanged(name: string): void {

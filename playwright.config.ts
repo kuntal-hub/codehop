@@ -20,7 +20,13 @@ export default defineConfig({
       url: 'http://localhost:8787/health',
       reuseExistingServer: !isCI,
       // Every browser context shares one IP here, so allow more room creations per minute.
-      env: { LOG_LEVEL: 'silent', PORT: '8787', ROOM_CREATE_LIMIT_PER_MIN: '1000' },
+      // ENABLE_TEST_RESET exposes POST /__test/restart for the restore test (never in production).
+      env: {
+        LOG_LEVEL: 'silent',
+        PORT: '8787',
+        ROOM_CREATE_LIMIT_PER_MIN: '1000',
+        ENABLE_TEST_RESET: '1',
+      },
       timeout: 60_000,
     },
     {

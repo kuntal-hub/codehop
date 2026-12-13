@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http'
 import { WebSocketServer, type RawData, type WebSocket } from 'ws'
 import { parseClientMessage, type ClientMessage, type ServerMessage } from '@codeshare/shared'
+import type { ContentBudget } from '../budget'
 import type { ServerConfig } from '../config'
 import { deviceLabelFromUserAgent } from '../deviceLabel'
 import { getClientIp } from '../ip'
@@ -18,20 +19,24 @@ export interface ControlServerDeps {
   config: ServerConfig
   rooms: RoomManager
   tabs: TabService
+  budget: ContentBudget
   logger: Logger
-  bootId: string
-  startedAt: number
+  /** Current boot id (changes on a test-only restart). */
+  bootId: () => string
+  uptimeMs: () => number
 }
 
 export interface ControlServer {
   wss: WebSocketServer
+  /** Drops every control socket (test-only restart). */
+  disconnectAll(): void
   close(): void
 }
 
 export function createControlServer(deps: ControlServerDeps): ControlServer {
   const { config, rooms, tabs, logger } = deps
   const wss = new WebSocketServer({ noServer: true, maxPayload: config.maxPayloadBytes })
-  const chat = new ChatService(rooms, logger)
+  const chat = new ChatService(rooms, deps.budget, logger)
 
   // Per-IP limiters (§5) shared by all sockets.
   const createLimiter = new RateLimiter(config.rateLimits.roomCreates)
@@ -87,7 +92,8 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
     ws.on('message', (data: RawData, isBinary: boolean) => {
       state.alive = true
 
-      if (!messageLimiter.tryHit('s')) {
+      // Restored chat history arrives in many frames at once; everything else is rate limited.
+      if (!isRestoreChat(data, isBinary) && !messageLimiter.tryHit('s')) {
         if (!rateLimitNotified) {
           rateLimitNotified = true
           conn.send(error('rate_limited', 'Slow down: too many messages.'))
@@ -150,8 +156,9 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
         conn.name = msg.name
         conn.send({
           type: 'welcome',
-          bootId: deps.bootId,
-          uptimeSec: Math.floor((Date.now() - deps.startedAt) / 1000),
+          bootId: deps.bootId(),
+          uptimeSec: Math.floor(deps.uptimeMs() / 1000),
+          restoreWindowSec: Math.floor(config.restoreWindowMs / 1000),
         })
         return
       }
@@ -175,6 +182,19 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
         reply(conn, msg.type, result)
         return
       }
+      case 'room:restore': {
+        if (failedJoinLimiter.isLimited(conn.ip)) {
+          conn.send(error('rate_limited', 'Too many attempts. Try again in a minute.', msg.type))
+          return
+        }
+        const result = rooms.restore(conn, msg.code, msg.snapshot)
+        if (!result.ok && result.code === 'not_found') failedJoinLimiter.hit(conn.ip)
+        reply(conn, msg.type, result)
+        return
+      }
+      case 'room:restore:chat':
+        reply(conn, msg.type, chat.restoreBatch(conn, msg.code, msg.messages, msg.tombstones))
+        return
       case 'room:join:cancel':
         rooms.cancelJoinRequest(conn)
         return
@@ -242,6 +262,9 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
 
   return {
     wss,
+    disconnectAll() {
+      for (const ws of sockets.keys()) ws.terminate()
+    },
     close() {
       clearInterval(pingTimer)
       for (const ws of sockets.keys()) ws.terminate()
@@ -265,6 +288,13 @@ function error(
     message,
     ...(requestType !== undefined ? { requestType } : {}),
   }
+}
+
+/** Cheap check on the raw frame, before parsing, so the rate limiter can let restores through. */
+function isRestoreChat(data: RawData, isBinary: boolean): boolean {
+  if (isBinary) return false
+  const head = (Buffer.isBuffer(data) ? data : Buffer.from(rawToString(data))).subarray(0, 40)
+  return head.toString('utf8').startsWith('{"type":"room:restore:chat"')
 }
 
 function rawToString(data: RawData): string {

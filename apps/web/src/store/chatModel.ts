@@ -58,6 +58,35 @@ export function mergeJoined(
   return [...server, ...pending]
 }
 
+/**
+ * State after restoring a room the server had lost (§9): the union of the server's history and
+ * ours, since our copy is about to be sent back to it. The higher version wins, and a deletion
+ * always wins. Message ids are ULIDs, so sorting by id is sorting by time.
+ */
+export function mergeRestored(
+  server: ChatMessage[],
+  tombstones: string[],
+  local: ChatEntry[],
+): ChatEntry[] {
+  const dead = new Set(tombstones)
+  const byId = new Map<string, ChatEntry>()
+  for (const m of local) if (!m.pending) byId.set(m.id, m)
+  for (const m of server) {
+    const mine = byId.get(m.id)
+    if (!mine || m.deleted === true || (mine.deleted !== true && m.version > mine.version)) {
+      byId.set(m.id, m)
+    }
+  }
+  for (const id of dead) {
+    const m = byId.get(id)
+    if (m && m.deleted !== true) byId.set(id, applyDeleted([m], id)[0] ?? m)
+  }
+  const confirmed = [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  const known = new Set(byId.keys())
+  const pending = local.filter((m) => m.pending && !known.has(m.id) && !dead.has(m.id))
+  return [...confirmed, ...pending]
+}
+
 /** Whether to show the author/time header (VS Code chat style grouping). */
 export function startsGroup(prev: ChatEntry | undefined, cur: ChatEntry): boolean {
   if (!prev) return true

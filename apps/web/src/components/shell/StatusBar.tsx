@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react'
 import { Codicon } from '@/components/Codicon'
+import { formatElapsed, useWaking } from '@/lib/useWaking'
 import { Tooltip } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { useConnection } from '@/store/connection'
@@ -43,10 +44,13 @@ export function StatusItem({
 
 export function ConnectionStatusItem() {
   const status = useConnection((s) => s.status)
+  const { waking, elapsedMs } = useWaking()
   return (
     <div className="flex h-full items-center gap-1.5 px-2" role="status" data-testid="connection">
       <span className={cn('size-2 rounded-full', DOT[status])} aria-hidden />
-      <span>{STATUS_TEXT[status]}</span>
+      <span>
+        {waking ? `Waking server (~1 min)… ${formatElapsed(elapsedMs)}` : STATUS_TEXT[status]}
+      </span>
     </div>
   )
 }
