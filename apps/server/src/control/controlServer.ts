@@ -51,6 +51,7 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
     }
     createLimiter.sweep()
     failedJoinLimiter.sweep()
+    rooms.sweep()
   }, config.pingIntervalMs)
   pingTimer.unref()
 
@@ -63,6 +64,7 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
       clientId: undefined,
       name: undefined,
       roomCode: undefined,
+      pendingRequest: undefined,
       send(msg: ServerMessage) {
         if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg))
       },
@@ -173,6 +175,9 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
         reply(conn, msg.type, result)
         return
       }
+      case 'room:join:cancel':
+        rooms.cancelJoinRequest(conn)
+        return
       case 'room:leave':
         rooms.leave(conn)
         return
@@ -213,6 +218,24 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
         return
       case 'tab:unlock-all':
         reply(conn, msg.type, tabs.setAllMine(conn, false))
+        return
+      case 'admin:approve':
+        reply(conn, msg.type, rooms.approve(conn, msg.requestId))
+        return
+      case 'admin:deny':
+        reply(conn, msg.type, rooms.deny(conn, msg.requestId))
+        return
+      case 'admin:remove':
+        reply(conn, msg.type, rooms.remove(conn, msg.memberId, msg.blockIp))
+        return
+      case 'admin:transfer-host':
+        reply(conn, msg.type, rooms.transferHost(conn, msg.memberId))
+        return
+      case 'admin:update-settings':
+        reply(conn, msg.type, rooms.updateSettings(conn, msg.settings))
+        return
+      case 'admin:delete-room':
+        reply(conn, msg.type, rooms.deleteRoom(conn))
         return
     }
   }

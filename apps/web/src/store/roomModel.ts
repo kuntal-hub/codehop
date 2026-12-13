@@ -1,4 +1,4 @@
-import type { HostMemberView, MemberView, RoomView } from '@codeshare/shared'
+import type { HostChangeView, HostMemberView, MemberView, RoomView } from '@codeshare/shared'
 
 /** A member as the UI holds it: `ip` is only ever present when we are the host. */
 export type MemberInfo = MemberView & { ip?: string }
@@ -21,6 +21,15 @@ export function roomInfoFromView(view: RoomView): RoomInfo {
     you: view.you,
     viewerRole: view.viewerRole,
   }
+}
+
+/** Room info after the host changed, from the viewer's own copy of the change. */
+export function applyHostChange(
+  info: RoomInfo,
+  hostMemberId: string,
+  view: HostChangeView,
+): RoomInfo {
+  return { ...info, hostMemberId, viewerRole: view.viewerRole }
 }
 
 /** Insert or replace a member, keeping join order. */

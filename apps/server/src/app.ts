@@ -31,6 +31,9 @@ export function createApp(config: ServerConfig): App {
   const rooms = new RoomManager({
     maxRooms: config.maxRooms,
     roomIdleTtlMs: config.roomIdleTtlMs,
+    hostTransferDelayMs: config.hostTransferMs,
+    joinRequestTtlMs: config.joinRequestTtlMs,
+    joinRequestLimit: config.rateLimits.joinRequests,
     logger,
   })
   const collab = createCollabServer({ config, rooms, logger })

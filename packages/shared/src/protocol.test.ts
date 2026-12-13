@@ -121,7 +121,26 @@ describe('views', () => {
         ...base,
         viewerRole: 'host',
         members: [{ ...member, ip: '1.2.3.4' }],
+        joinRequests: [],
       }).success,
+    ).toBe(true)
+  })
+
+  it('a member copy of a host change carries no IPs, requests or host secret', () => {
+    const hostChange = (view: unknown) =>
+      parseServerMessage(JSON.stringify({ type: 'host:changed', hostMemberId: memberId, view })).ok
+    const secret = 'a'.repeat(43)
+    expect(hostChange({ viewerRole: 'member', members: [member] })).toBe(true)
+    expect(hostChange({ viewerRole: 'member', members: [{ ...member, ip: '1.2.3.4' }] })).toBe(
+      false,
+    )
+    expect(
+      hostChange({
+        viewerRole: 'host',
+        members: [{ ...member, ip: '1.2.3.4' }],
+        joinRequests: [],
+        hostSecret: secret,
+      }),
     ).toBe(true)
   })
 
@@ -183,5 +202,25 @@ describe('chat messages', () => {
       ).ok,
     ).toBe(true)
     expect(parseServerMessage(JSON.stringify({ type: 'chat:deleted', id })).ok).toBe(true)
+  })
+})
+
+describe('admin messages', () => {
+  const ok = (msg: unknown) => clientMessageSchema.safeParse(msg).success
+
+  it('accepts well-formed host actions', () => {
+    expect(ok({ type: 'admin:remove', memberId, blockIp: true })).toBe(true)
+    expect(ok({ type: 'admin:transfer-host', memberId })).toBe(true)
+    expect(ok({ type: 'admin:approve', requestId: 'AbC-_0123456789x' })).toBe(true)
+    expect(ok({ type: 'admin:update-settings', settings: { joinMode: 'ask' } })).toBe(true)
+    expect(ok({ type: 'admin:delete-room' })).toBe(true)
+    expect(ok({ type: 'room:join:cancel' })).toBe(true)
+  })
+
+  it('rejects malformed ones', () => {
+    expect(ok({ type: 'admin:remove', memberId })).toBe(false)
+    expect(ok({ type: 'admin:approve', requestId: 'short' })).toBe(false)
+    expect(ok({ type: 'admin:update-settings', settings: { maxParticipants: 1 } })).toBe(false)
+    expect(ok({ type: 'admin:update-settings', settings: { joinMode: 'never' } })).toBe(false)
   })
 })

@@ -1,5 +1,13 @@
+import { DEFAULT_ROOM_SETTINGS } from '@codeshare/shared'
 import { describe, expect, it } from 'vitest'
-import { onlineCount, removeMember, upsertMember, type MemberInfo } from './roomModel'
+import {
+  applyHostChange,
+  onlineCount,
+  removeMember,
+  upsertMember,
+  type MemberInfo,
+  type RoomInfo,
+} from './roomModel'
 
 const m = (id: string, joinedAt: number, online = true): MemberInfo => ({
   memberId: id.padEnd(16, '_'),
@@ -19,6 +27,23 @@ describe('room model', () => {
     expect(list.map((x) => x.name)).toEqual(['a', 'b'])
     list = upsertMember(list, { ...m('a', 1), name: 'renamed' })
     expect(list.map((x) => x.name)).toEqual(['renamed', 'b'])
+  })
+
+  it('applies a host change from the viewer’s own copy', () => {
+    const info: RoomInfo = {
+      code: 'K7Q4MX',
+      createdAt: 0,
+      hostMemberId: m('a', 1).memberId,
+      settings: DEFAULT_ROOM_SETTINGS,
+      you: m('a', 1).memberId,
+      viewerRole: 'host',
+    }
+    const next = applyHostChange(info, m('b', 2).memberId, {
+      viewerRole: 'member',
+      members: [m('a', 1), m('b', 2)],
+    })
+    expect(next).toMatchObject({ hostMemberId: m('b', 2).memberId, viewerRole: 'member' })
+    expect(next.you).toBe(info.you)
   })
 
   it('removes members and counts those online', () => {

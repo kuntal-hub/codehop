@@ -60,7 +60,7 @@ export function MessageList() {
               key={m.id}
               message={m}
               showHeader={startsGroup(messages[i - 1], m)}
-              isOwn={m.authorId === you}
+              isOwn={m.authorId === you && m.system !== true}
               canModerate={isHost}
             />
           ))}

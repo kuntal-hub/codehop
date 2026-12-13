@@ -267,6 +267,21 @@ describe('/collab', () => {
     await expect(collab().openTab(code, tabId, cat.token)).rejects.toThrow('denied')
   })
 
+  it('cuts off a member the host removes', async () => {
+    const { code, tabId, ana, cat, open } = await setup()
+    const catTab = await open(cat)
+    const anaTab = await open(ana)
+    const catId = (await cat.control.joinRoom(code)).state.you
+    ana.control.send({ type: 'admin:remove', memberId: catId, blockIp: false })
+    await cat.control.next('removed')
+    await sleep(100)
+    catTab.text.insert(0, 'ghost')
+    await sleep(300)
+    expect(anaTab.text.toString()).toBe('')
+    expect(serverText(code, tabId)).toBe('')
+    await expect(collab().openTab(code, tabId, cat.token)).rejects.toThrow('denied')
+  })
+
   it('frees all documents when the room ends', async () => {
     const { code, tabId, ben, open } = await setup()
     await open(ben)

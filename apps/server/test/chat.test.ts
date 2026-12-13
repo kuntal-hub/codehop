@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
 import { LIMITS, ROOM_CODE_ALPHABET } from '@codeshare/shared'
+import { loadConfig } from '../src/config'
 import { startServer, TestClient, type TestServer } from './helpers'
 
 let server: TestServer | undefined
@@ -167,10 +168,8 @@ describe('chat', () => {
   it('keeps only the newest 500 messages', async () => {
     server = await startServer({
       rateLimits: {
-        roomCreates: { limit: 5, windowMs: 60_000 },
-        failedJoins: { limit: 10, windowMs: 60_000 },
+        ...loadConfig({}).rateLimits,
         socketMessages: { limit: 10_000, windowMs: 10_000 },
-        invalidMessages: { limit: 20, windowMs: 60_000 },
       },
     })
     const ana = await client('Ana')

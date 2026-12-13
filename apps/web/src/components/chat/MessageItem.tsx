@@ -100,9 +100,27 @@ export const MessageItem = memo(function MessageItem({
 }) {
   const [editing, setEditing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const canOpenAsTab = useTabs((s) => s.tabs.length < LIMITS.maxTabs)
+
+  if (message.system) {
+    // Server announcement (e.g. a host change): plain text, no actions.
+    return (
+      <li
+        className="text-muted flex items-center gap-2 px-3 py-1.5 text-[11px]"
+        data-testid="chat-system"
+        data-message-id={message.id}
+      >
+        <span className="bg-border h-px flex-1" aria-hidden />
+        <span className="text-center">
+          {message.text} <span className="opacity-70">· {formatTime(message.createdAt)}</span>
+        </span>
+        <span className="bg-border h-px flex-1" aria-hidden />
+      </li>
+    )
+  }
+
   const canEdit = isOwn && !message.deleted && !message.pending
   const canDelete = (isOwn || canModerate) && !message.deleted
-  const canOpenAsTab = useTabs((s) => s.tabs.length < LIMITS.maxTabs)
 
   function onDelete() {
     if (!confirmDelete) {

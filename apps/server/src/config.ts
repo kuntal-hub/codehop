@@ -1,5 +1,9 @@
 import { z } from 'zod'
-import { LOCK_RELEASE_DELAY_MS } from '@codeshare/shared'
+import {
+  HOST_TRANSFER_DELAY_MS,
+  JOIN_REQUEST_TTL_MS,
+  LOCK_RELEASE_DELAY_MS,
+} from '@codeshare/shared'
 
 const DEV_ORIGINS = 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173'
 
@@ -17,6 +21,8 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(['info', 'silent']).default('info'),
   /** Room creations allowed per IP per minute (§5). Raised only for automated tests. */
   ROOM_CREATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).default(5),
+  /** Join requests allowed per IP per minute (`ask` mode). Raised only for automated tests. */
+  JOIN_REQUEST_LIMIT_PER_MIN: z.coerce.number().int().min(1).default(5),
 })
 
 export interface RateLimitConfig {
@@ -37,11 +43,17 @@ export interface ServerConfig {
   maxPayloadBytes: number
   /** Auto-unlock delay after a tab owner disconnects (§8). */
   lockReleaseMs: number
+  /** Host hand-over delay after the host disconnects. */
+  hostTransferMs: number
+  /** Lifetime of an `ask`-mode join request. */
+  joinRequestTtlMs: number
   rateLimits: {
     /** Room creations per IP (§5). */
     roomCreates: RateLimitConfig
     /** Failed room-code attempts per IP (§5). */
     failedJoins: RateLimitConfig
+    /** Join requests per IP (`ask` mode). */
+    joinRequests: RateLimitConfig
     /** General per-socket message limit (§13). */
     socketMessages: RateLimitConfig
     /** Invalid messages per socket before disconnecting (§13). */
@@ -62,9 +74,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     pingIntervalMs: 30_000,
     maxPayloadBytes: 512 * 1024,
     lockReleaseMs: LOCK_RELEASE_DELAY_MS,
+    hostTransferMs: HOST_TRANSFER_DELAY_MS,
+    joinRequestTtlMs: JOIN_REQUEST_TTL_MS,
     rateLimits: {
       roomCreates: { limit: parsed.ROOM_CREATE_LIMIT_PER_MIN, windowMs: 60_000 },
       failedJoins: { limit: 10, windowMs: 60_000 },
+      joinRequests: { limit: parsed.JOIN_REQUEST_LIMIT_PER_MIN, windowMs: 60_000 },
       socketMessages: { limit: 30, windowMs: 10_000 },
       invalidMessages: { limit: 20, windowMs: 60_000 },
     },

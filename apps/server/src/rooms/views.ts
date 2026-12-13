@@ -1,5 +1,20 @@
-import type { ChatMessage, HostMemberView, MemberView, RoomView, TabMeta } from '@codeshare/shared'
-import { isOnline, type Member, type Room, type StoredMessage, type StoredTab } from './types'
+import type {
+  ChatMessage,
+  HostChangeView,
+  HostMemberView,
+  JoinRequestView,
+  MemberView,
+  RoomView,
+  TabMeta,
+} from '@codeshare/shared'
+import {
+  isOnline,
+  type JoinRequest,
+  type Member,
+  type Room,
+  type StoredMessage,
+  type StoredTab,
+} from './types'
 
 /** Public view of a tab (never includes the owner's clientId). */
 export function toTabView(t: StoredTab): TabMeta {
@@ -24,6 +39,7 @@ export function toChatView(m: StoredMessage): ChatMessage {
     version: m.version,
     ...(m.editedAt !== undefined ? { editedAt: m.editedAt } : {}),
     ...(m.deleted ? { deleted: true as const } : {}),
+    ...(m.system ? { system: true as const } : {}),
   }
 }
 
@@ -67,8 +83,40 @@ export function hostMemberId(room: Room): string {
   return host?.memberId ?? '________________'
 }
 
+/** Host-only view of a join request (includes the requester's IP). */
+export function toJoinRequestView(r: JoinRequest): JoinRequestView {
+  return {
+    requestId: r.requestId,
+    name: r.name,
+    deviceLabel: r.deviceLabel,
+    ip: r.ip,
+    createdAt: r.createdAt,
+    expiresAt: r.expiresAt,
+  }
+}
+
+function sortedMembers(room: Room): Member[] {
+  return [...room.members.values()].sort((a, b) => a.joinedAt - b.joinedAt)
+}
+
+/**
+ * What `viewer` learns when the host changes. Only the new host gets IPs, the pending join
+ * requests and a fresh host secret; everyone else, including the previous host, gets public views.
+ */
+export function toHostChangeView(room: Room, viewer: Member, hostSecret: string): HostChangeView {
+  const members = sortedMembers(room)
+  return isHost(room, viewer)
+    ? {
+        viewerRole: 'host',
+        members: members.map((m) => toHostMemberView(room, m)),
+        joinRequests: [...room.joinRequests.values()].map(toJoinRequestView),
+        hostSecret,
+      }
+    : { viewerRole: 'member', members: members.map((m) => toMemberView(room, m)) }
+}
+
 export function toRoomView(room: Room, viewer: Member): RoomView {
-  const members = [...room.members.values()].sort((a, b) => a.joinedAt - b.joinedAt)
+  const members = sortedMembers(room)
   const base = {
     code: room.code,
     createdAt: room.createdAt,
@@ -80,6 +128,11 @@ export function toRoomView(room: Room, viewer: Member): RoomView {
     tabs: [...room.tabs.values()].map(toTabView),
   }
   return isHost(room, viewer)
-    ? { ...base, viewerRole: 'host', members: members.map((m) => toHostMemberView(room, m)) }
+    ? {
+        ...base,
+        viewerRole: 'host',
+        members: members.map((m) => toHostMemberView(room, m)),
+        joinRequests: [...room.joinRequests.values()].map(toJoinRequestView),
+      }
     : { ...base, viewerRole: 'member', members: members.map((m) => toMemberView(room, m)) }
 }

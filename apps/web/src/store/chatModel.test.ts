@@ -62,4 +62,11 @@ describe('chat model', () => {
     expect(startsGroup(a, msg('b', { createdAt: 6 * 60_000 }))).toBe(true)
     expect(startsGroup(a, msg('b', { authorId: 'bbbbbbbbbbbbbbbb' }))).toBe(true)
   })
+
+  it('never groups a system announcement with the messages around it', () => {
+    const a = msg('a')
+    const sys = msg('s', { system: true })
+    expect(startsGroup(a, sys)).toBe(true)
+    expect(startsGroup(sys, msg('b'))).toBe(true)
+  })
 })

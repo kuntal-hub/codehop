@@ -22,6 +22,9 @@ export const memberIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16}$/)
 /** 32 random bytes, base64url without padding. */
 export const tokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
 
+/** Id of a pending join request (12 random bytes, base64url). */
+export const requestIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16}$/)
+
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/
 
@@ -53,6 +56,8 @@ export const chatMessageSchema = z.object({
   editedAt: z.number().optional(),
   version: z.int().min(1),
   deleted: z.literal(true).optional(),
+  /** Announcement from the server (e.g. host changes); `authorId` is the member it is about. */
+  system: z.literal(true).optional(),
 })
 
 export const tabLanguageSchema = z.enum(TAB_LANGUAGE_IDS)
@@ -117,6 +122,28 @@ export const hostMemberViewSchema = memberViewSchema.extend({
   ip: z.string().max(64),
 })
 
+/** A pending `ask`-mode join request. Only ever sent to the host. */
+export const joinRequestViewSchema = z.strictObject({
+  requestId: requestIdSchema,
+  name: z.string().max(LIMITS.maxNameLength),
+  deviceLabel: z.string().max(LIMITS.maxDeviceLabelLength),
+  ip: z.string().max(64),
+  createdAt: z.number(),
+  expiresAt: z.number(),
+})
+
+/** Who's who after the host changed, as seen by one viewer. Only the host's copy has IPs. */
+export const hostChangeViewSchema = z.discriminatedUnion('viewerRole', [
+  z.object({ viewerRole: z.literal('member'), members: z.array(memberViewSchema) }),
+  z.object({
+    viewerRole: z.literal('host'),
+    members: z.array(hostMemberViewSchema),
+    joinRequests: z.array(joinRequestViewSchema),
+    /** Fresh secret proving host status (§3); the previous host's no longer works. */
+    hostSecret: tokenSchema,
+  }),
+])
+
 const roomViewBase = {
   code: roomCodeSchema,
   createdAt: z.number(),
@@ -142,6 +169,7 @@ export const roomViewSchema = z.discriminatedUnion('viewerRole', [
     ...roomViewBase,
     viewerRole: z.literal('host'),
     members: z.array(hostMemberViewSchema),
+    joinRequests: z.array(joinRequestViewSchema),
   }),
 ])
 
@@ -180,6 +208,7 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     code: roomCodeSchema,
     sessionToken: tokenSchema.optional(),
   }),
+  z.object({ type: z.literal('room:join:cancel') }),
   z.object({ type: z.literal('room:leave') }),
   z.object({ type: z.literal('heartbeat') }),
   z.object({ type: z.literal('me:rename'), name: displayNameSchema }),
@@ -206,6 +235,12 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('tab:unlock'), id: ulidSchema }),
   z.object({ type: z.literal('tab:lock-all') }),
   z.object({ type: z.literal('tab:unlock-all') }),
+  z.object({ type: z.literal('admin:approve'), requestId: requestIdSchema }),
+  z.object({ type: z.literal('admin:deny'), requestId: requestIdSchema }),
+  z.object({ type: z.literal('admin:remove'), memberId: memberIdSchema, blockIp: z.boolean() }),
+  z.object({ type: z.literal('admin:transfer-host'), memberId: memberIdSchema }),
+  z.object({ type: z.literal('admin:update-settings'), settings: roomSettingsSchema.partial() }),
+  z.object({ type: z.literal('admin:delete-room') }),
 ])
 
 // ---------------------------------------------------------------------------
@@ -240,6 +275,27 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     member: z.union([hostMemberViewSchema, memberViewSchema]),
   }),
   z.object({ type: z.literal('member:left'), memberId: memberIdSchema }),
+  /** `ask` mode: the join is waiting for the host. */
+  z.object({ type: z.literal('room:waiting'), code: roomCodeSchema, requestId: requestIdSchema }),
+  z.object({
+    type: z.literal('room:denied'),
+    code: roomCodeSchema,
+    reason: z.enum(['denied', 'expired']),
+  }),
+  /** Host only. */
+  z.object({ type: z.literal('join:request'), request: joinRequestViewSchema }),
+  /** Host only: a request was approved, denied, cancelled or expired. */
+  z.object({ type: z.literal('join:request:resolved'), requestId: requestIdSchema }),
+  z.object({
+    type: z.literal('host:changed'),
+    hostMemberId: memberIdSchema,
+    view: hostChangeViewSchema,
+  }),
+  z.object({ type: z.literal('room:settings'), settings: roomSettingsSchema }),
+  /** You were removed by the host (and can't rejoin). */
+  z.object({ type: z.literal('removed'), code: roomCodeSchema }),
+  /** The host deleted the room. */
+  z.object({ type: z.literal('room:ended'), code: roomCodeSchema }),
   /** A new message (also the acknowledgement of the sender's own `chat:send`). */
   z.object({ type: z.literal('chat:message'), message: chatMessageSchema }),
   z.object({ type: z.literal('chat:edited'), message: chatMessageSchema }),
@@ -275,6 +331,8 @@ export type RoomView = z.infer<typeof roomViewSchema>
 export type ErrorCode = z.infer<typeof errorCodeSchema>
 export type ChatMessage = z.infer<typeof chatMessageSchema>
 export type TabMeta = z.infer<typeof tabMetaSchema>
+export type JoinRequestView = z.infer<typeof joinRequestViewSchema>
+export type HostChangeView = z.infer<typeof hostChangeViewSchema>
 export type CollabStateless = z.infer<typeof collabStatelessSchema>
 
 export type ClientMessage = z.infer<typeof clientMessageSchema>

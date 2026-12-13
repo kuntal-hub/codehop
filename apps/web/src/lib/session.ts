@@ -2,8 +2,9 @@ import { displayNameSchema, type RoomSettings, type ServerMessage } from '@codes
 import { toast } from 'sonner'
 import { useConnection } from '@/store/connection'
 import { usePrefs } from '@/store/prefs'
-import { useRoom } from '@/store/room'
-import { removeMember, roomInfoFromView, upsertMember } from '@/store/roomModel'
+import { EMPTY_ROOM, useRoom, type RoomError } from '@/store/room'
+import { applyHostChange, removeMember, roomInfoFromView, upsertMember } from '@/store/roomModel'
+import { onJoinRequest, onJoinRequestResolved, setJoinRequests } from './admin'
 import {
   onChatDeleted,
   onChatEdited,
@@ -48,7 +49,8 @@ export function startSession(): void {
 // ---------------------------------------------------------------------------
 
 export function createRoom(settings: Partial<RoomSettings>): void {
-  useRoom.setState({ intent: { kind: 'create', settings }, info: null, members: [], error: null })
+  setJoinRequests([])
+  useRoom.setState({ ...EMPTY_ROOM, intent: { kind: 'create', settings } })
   runIntent()
 }
 
@@ -56,16 +58,27 @@ export function joinRoom(code: string): void {
   const { info, intent } = useRoom.getState()
   // Already in it, or already on the way (the intent runs on the next welcome).
   if (info?.code === code || (intent?.kind === 'join' && intent.code === code)) return
-  useRoom.setState({ intent: { kind: 'join', code }, info: null, members: [], error: null })
+  setJoinRequests([])
+  useRoom.setState({ ...EMPTY_ROOM, intent: { kind: 'join', code } })
   runIntent()
 }
 
+/** Leaves the room, or gives up waiting for the host (the server treats both the same). */
 export function leaveRoom(): void {
+  control.send({ type: 'room:leave' })
+  exitRoom(null)
+}
+
+/**
+ * Drops everything local about the current room and shows `error` (if any). A failed join keeps
+ * the saved session: the room may just be full for now.
+ */
+function exitRoom(error: RoomError | null, opts: { keepSession?: boolean } = {}): void {
   const { info, intent } = useRoom.getState()
   const code = info?.code ?? (intent?.kind === 'join' ? intent.code : undefined)
-  control.send({ type: 'room:leave' })
-  if (code !== undefined) clearRoomSession(code)
-  useRoom.setState({ intent: null, info: null, members: [], error: null })
+  if (code !== undefined && opts.keepSession !== true) clearRoomSession(code)
+  setJoinRequests([])
+  useRoom.setState({ ...EMPTY_ROOM, error })
   resetChatState()
   resetTabs()
 }
@@ -132,7 +145,9 @@ function handleMessage(msg: ServerMessage): void {
         info: roomInfoFromView(state),
         members: state.members,
         error: null,
+        waiting: false,
       })
+      setJoinRequests(state.viewerRole === 'host' ? state.joinRequests : [])
       onRoomJoined(state)
       onTabsJoined(state)
       return
@@ -140,12 +155,7 @@ function handleMessage(msg: ServerMessage): void {
 
     case 'room:error':
       if (msg.requestType === 'room:join' || msg.requestType === 'room:create') {
-        useRoom.setState({
-          intent: null,
-          info: null,
-          members: [],
-          error: { code: msg.code, message: msg.message },
-        })
+        exitRoom({ code: msg.code, message: msg.message }, { keepSession: true })
       } else if (
         msg.code !== 'invalid_message' &&
         // Deleting a message that was still pending may race with its send: nothing to report.
@@ -184,6 +194,60 @@ function handleMessage(msg: ServerMessage): void {
       return
     case 'tab:closed':
       onTabClosed(msg.id)
+      return
+
+    // --- ask to join (§5) ---
+    case 'room:waiting':
+      useRoom.setState({ waiting: true })
+      return
+    case 'room:denied':
+      exitRoom({
+        code: msg.reason,
+        message:
+          msg.reason === 'denied'
+            ? 'The host declined your request.'
+            : 'The host didn’t answer in time.',
+      })
+      return
+    case 'join:request':
+      onJoinRequest(msg.request)
+      return
+    case 'join:request:resolved':
+      onJoinRequestResolved(msg.requestId)
+      return
+
+    // --- host admin (§6) ---
+    case 'host:changed': {
+      const { info } = useRoom.getState()
+      if (!info) return
+      const wasHost = info.viewerRole === 'host'
+      const { view } = msg
+      useRoom.setState({
+        info: applyHostChange(info, msg.hostMemberId, view),
+        members: view.members,
+      })
+      const saved = loadRoomSession(info.code)
+      if (saved) {
+        // Only the current host keeps a host secret.
+        saveRoomSession(info.code, {
+          sessionToken: saved.sessionToken,
+          ...(view.viewerRole === 'host' ? { hostSecret: view.hostSecret } : {}),
+        })
+      }
+      setJoinRequests(view.viewerRole === 'host' ? view.joinRequests : [])
+      if (view.viewerRole === 'host' && !wasHost) toast.success('You’re now the host.')
+      return
+    }
+    case 'room:settings': {
+      const { info } = useRoom.getState()
+      if (info) useRoom.setState({ info: { ...info, settings: msg.settings } })
+      return
+    }
+    case 'removed':
+      exitRoom({ code: 'blocked', message: 'The host removed you from this room.' })
+      return
+    case 'room:ended':
+      exitRoom({ code: 'ended', message: 'The host ended this room.' })
       return
   }
 }

@@ -15,12 +15,15 @@ function ActivityButton({
   active = false,
   onClick,
   testId,
+  badge = 0,
 }: {
   icon: string
   label: string
   active?: boolean
   onClick: () => void
   testId?: string
+  /** Count shown on the icon (VS Code activity badge); hidden when 0. */
+  badge?: number
 }) {
   return (
     <Tooltip content={label} side="right">
@@ -37,6 +40,14 @@ function ActivityButton({
       >
         {active && <span className="bg-activity-fg absolute inset-y-0 left-0 w-0.5" aria-hidden />}
         <Codicon name={icon} className="text-[24px]!" />
+        {badge > 0 && (
+          <span
+            className="bg-focus absolute right-1.5 bottom-1.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none font-semibold text-white"
+            data-testid={testId !== undefined ? `${testId}-badge` : undefined}
+          >
+            {badge}
+          </span>
+        )}
       </button>
     </Tooltip>
   )
@@ -55,6 +66,7 @@ export function ActivityBar({
 }) {
   const navigate = useNavigate()
   const code = useRoom((s) => s.info?.code)
+  const waitingCount = useRoom((s) => (s.info?.viewerRole === 'host' ? s.joinRequests.length : 0))
 
   return (
     <nav className="bg-activity flex w-12 shrink-0 flex-col justify-between" aria-label="Views">
@@ -69,8 +81,9 @@ export function ActivityBar({
         />
         <ActivityButton
           icon="organization"
-          label="People"
+          label={waitingCount > 0 ? `People (${String(waitingCount)} waiting)` : 'People'}
           testId="activity-people"
+          badge={waitingCount}
           active={view === 'people'}
           onClick={() => {
             onSelectView('people')

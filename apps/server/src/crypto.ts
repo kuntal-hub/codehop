@@ -15,6 +15,22 @@ export function safeEqualHex(a: string, b: string): boolean {
   return ab.length === bb.length && timingSafeEqual(ab, bb)
 }
 
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+
+/** A ULID (time-sortable id) for messages the server creates itself. */
+export function ulid(now: number = Date.now()): string {
+  let time = ''
+  let t = now
+  for (let i = 0; i < 10; i++) {
+    time = CROCKFORD.charAt(t % 32) + time
+    t = Math.floor(t / 32)
+  }
+  let rand = ''
+  // 256 is a multiple of 32, so `b % 32` is uniform.
+  for (const b of randomBytes(16)) rand += CROCKFORD.charAt(b % 32)
+  return time + rand
+}
+
 /**
  * Public member id for a client in a room. Deterministic (so it survives reconnects and server
  * restarts) but one-way, so other members never learn the private clientId.

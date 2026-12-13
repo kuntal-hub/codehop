@@ -10,6 +10,8 @@ export interface Connection {
   name: string | undefined
   /** Room this socket is currently in, if any. */
   roomCode: string | undefined
+  /** `ask` mode: the join request this socket is waiting on, if any. */
+  pendingRequest: { roomCode: string; requestId: string } | undefined
   send(msg: ServerMessage): void
   close(code: number, reason: string): void
 }
@@ -46,7 +48,29 @@ export interface Room {
   readonly tombstones: Set<string>
   /** Open tabs in creation order (≤ LIMITS.maxTabs). Content lives in Hocuspocus. */
   readonly tabs: Map<string, StoredTab>
+  /** Pending `ask`-mode join requests by requestId. */
+  readonly joinRequests: Map<string, JoinRequest>
   idleTimer: NodeJS.Timeout | undefined
+  /** Hands the host role over if the host stays offline (§6). */
+  hostTransferTimer: NodeJS.Timeout | undefined
+  /**
+   * The host left and nobody was online to take over: the next member to come online becomes
+   * host.
+   */
+  hostVacant: boolean
+}
+
+/** A pending `ask`-mode join request. */
+export interface JoinRequest {
+  readonly requestId: string
+  readonly conn: Connection
+  readonly clientId: string
+  readonly name: string
+  readonly deviceLabel: string
+  readonly ip: string
+  readonly createdAt: number
+  readonly expiresAt: number
+  timer: NodeJS.Timeout | undefined
 }
 
 /** Tab metadata as the server keeps it: the public fields plus the owner's private clientId. */
@@ -73,6 +97,8 @@ export interface StoredMessage {
   editedAt: number | undefined
   version: number
   deleted: boolean
+  /** Server announcement (host changes); `authorClientId` is empty so nobody can edit it. */
+  system: boolean
 }
 
 export function isOnline(member: Member): boolean {

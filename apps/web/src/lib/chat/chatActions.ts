@@ -113,7 +113,7 @@ export function onChatMessage(message: ChatMessage): void {
     return { messages: applyIncoming(s.messages, message), typing }
   })
   const you = useRoom.getState().info?.you
-  if (isNew && message.authorId !== you) void autoCopyMessage(message)
+  if (isNew && message.authorId !== you && message.system !== true) void autoCopyMessage(message)
 }
 
 export function onChatEdited(message: ChatMessage): void {

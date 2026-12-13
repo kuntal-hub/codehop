@@ -61,6 +61,7 @@ export function mergeJoined(
 /** Whether to show the author/time header (VS Code chat style grouping). */
 export function startsGroup(prev: ChatEntry | undefined, cur: ChatEntry): boolean {
   if (!prev) return true
+  if (prev.system || cur.system) return true
   if (prev.authorId !== cur.authorId) return true
   if (prev.deleted || cur.deleted) return true
   return cur.createdAt - prev.createdAt > 5 * 60_000

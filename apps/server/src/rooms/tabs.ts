@@ -46,6 +46,13 @@ export class TabService {
     rooms.events.memberOnline.add((room, member) => {
       this.cancelLockRelease(room, member)
     })
+    // Someone who left or was removed can't come back to unlock: release their locks now.
+    // Their tabs stay in the room; the host can close them.
+    rooms.events.memberRemoved.add((room, member) => {
+      for (const tab of room.tabs.values()) {
+        if (tab.ownerClientId === member.clientId) this.setLocked(room, tab, false)
+      }
+    })
     rooms.events.roomDestroyed.add((room) => {
       this.closeAll(room)
     })

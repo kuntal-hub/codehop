@@ -1,8 +1,27 @@
 import { LIMITS } from '@codeshare/shared'
+import { ulid } from '../crypto'
 import type { Logger } from '../log'
-import type { Result, RoomManager } from './RoomManager'
-import type { Connection, Room, StoredMessage } from './types'
+import type { HostChangeReason, Result, RoomManager } from './RoomManager'
+import type { Connection, Member, Room, StoredMessage } from './types'
 import { isHost, toChatView } from './views'
+
+function hostChangeText(
+  host: string,
+  previous: string | undefined,
+  reason: HostChangeReason,
+): string {
+  const was = previous ?? 'The host'
+  switch (reason) {
+    case 'transfer':
+      return `${was} made ${host} the host.`
+    case 'left':
+      return `${was} left. ${host} is now the host.`
+    case 'timeout':
+      return `${was} has been away for a minute. ${host} is now the host.`
+    case 'vacant':
+      return `${host} is now the host.`
+  }
+}
 
 /** Deleted ids kept beyond the message window, so restores (phase 5) can't resurrect them. */
 const MAX_TOMBSTONES = 1000
@@ -21,7 +40,32 @@ export class ChatService {
     private readonly rooms: RoomManager,
     private readonly logger: Logger,
     private readonly now: () => number = Date.now,
-  ) {}
+  ) {
+    rooms.events.hostChanged.add((room, host, previous, reason) => {
+      this.announce(room, host, hostChangeText(host.name, previous?.name, reason))
+    })
+  }
+
+  /** Posts a server announcement about `subject` (e.g. "Ben is now the host."). */
+  private announce(room: Room, subject: Member, text: string): void {
+    const message: StoredMessage = {
+      id: ulid(this.now()),
+      authorClientId: '',
+      authorId: subject.memberId,
+      authorName: subject.name,
+      text,
+      createdAt: this.now(),
+      editedAt: undefined,
+      version: 1,
+      deleted: false,
+      system: true,
+    }
+    room.messages.push(message)
+    room.messageIndex.set(message.id, message)
+    trimHistory(room)
+    const view = toChatView(message)
+    this.rooms.broadcast(room, () => ({ type: 'chat:message', message: view }))
+  }
 
   send(conn: Connection, id: string, text: string): Result {
     const ctx = this.rooms.contextOf(conn)
@@ -51,6 +95,7 @@ export class ChatService {
       editedAt: undefined,
       version: 1,
       deleted: false,
+      system: false,
     }
     room.messages.push(message)
     room.messageIndex.set(id, message)

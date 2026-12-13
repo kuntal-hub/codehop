@@ -1,20 +1,196 @@
+import { LIMITS, type RoomSettings } from '@codeshare/shared'
+import { useState, type ReactNode } from 'react'
+import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { deleteRoom, updateSettings } from '@/lib/admin'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
 
 const JOIN_MODE = { auto: 'Join instantly', ask: 'Ask host first' } as const
 const EXPORT_MODE = { all: 'Everyone', selected: 'Selected people', none: 'Host only' } as const
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+const PARTICIPANT_OPTIONS = Array.from(
+  { length: LIMITS.maxParticipants - LIMITS.minParticipants + 1 },
+  (_, i) => LIMITS.minParticipants + i,
+)
+
+function Row({
+  label,
+  children,
+  htmlFor,
+}: {
+  label: string
+  children: ReactNode
+  htmlFor?: string
+}) {
   return (
     <div className="flex items-center justify-between gap-2 px-5 py-1.5">
-      <span className="text-muted text-xs">{label}</span>
+      <label className="text-muted text-xs" htmlFor={htmlFor}>
+        {label}
+      </label>
       <span className="text-fg text-xs">{children}</span>
     </div>
   )
 }
 
+function Select<T extends string | number>({
+  id,
+  value,
+  options,
+  onChange,
+}: {
+  id: string
+  value: T
+  options: readonly { value: T; label: string }[]
+  onChange: (value: T) => void
+}) {
+  return (
+    <select
+      id={id}
+      data-testid={id}
+      value={String(value)}
+      onChange={(e) => {
+        const picked = options.find((o) => String(o.value) === e.target.value)
+        if (picked) onChange(picked.value)
+      }}
+      className="bg-input text-input-fg border-input-border focus:border-focus h-[24px] rounded-[2px] border px-1 text-xs outline-none"
+    >
+      {options.map((o) => (
+        <option key={String(o.value)} value={String(o.value)}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+/** Who may export when the policy is "Selected people". */
+function ExportAllowList({ settings }: { settings: RoomSettings }) {
+  const members = useRoom((s) => s.members)
+  const hostId = useRoom((s) => s.info?.hostMemberId)
+  const others = members.filter((m) => m.memberId !== hostId)
+  const allowed = new Set(settings.exportPolicy.allowed)
+  if (others.length === 0) {
+    return <p className="text-muted px-5 py-1 text-xs">Nobody else is here yet.</p>
+  }
+  return (
+    <ul className="px-5 py-1" aria-label="People who may export">
+      {others.map((m) => (
+        <li key={m.memberId}>
+          <label className="text-fg flex items-center gap-2 py-0.5 text-xs">
+            <input
+              type="checkbox"
+              checked={allowed.has(m.memberId)}
+              onChange={(e) => {
+                const next = new Set(allowed)
+                if (e.target.checked) next.add(m.memberId)
+                else next.delete(m.memberId)
+                updateSettings({ exportPolicy: { mode: 'selected', allowed: [...next] } })
+              }}
+            />
+            {m.name}
+          </label>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function RoomSettingsSection({ settings, isHost }: { settings: RoomSettings; isHost: boolean }) {
+  const online = useRoom((s) => s.members.filter((m) => m.online).length)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+
+  if (!isHost) {
+    return (
+      <section>
+        <h3 className="text-fg-strong px-5 pb-1 text-[11px] font-bold uppercase">Room</h3>
+        <Row label="Max participants">{settings.maxParticipants}</Row>
+        <Row label="Join mode">{JOIN_MODE[settings.joinMode]}</Row>
+        <Row label="Export">{EXPORT_MODE[settings.exportPolicy.mode]}</Row>
+        <p className="text-muted px-5 pt-1 text-[11px]">Only the host can change these.</p>
+      </section>
+    )
+  }
+
+  return (
+    <>
+      <section>
+        <h3 className="text-fg-strong px-5 pb-1 text-[11px] font-bold uppercase">Room</h3>
+        <Row label="Max participants" htmlFor="setting-max">
+          <Select
+            id="setting-max"
+            value={settings.maxParticipants}
+            options={PARTICIPANT_OPTIONS.map((n) => ({ value: n, label: String(n) }))}
+            onChange={(maxParticipants) => {
+              updateSettings({ maxParticipants })
+            }}
+          />
+        </Row>
+        {settings.maxParticipants < online && (
+          <p className="text-muted px-5 text-[11px]">
+            {online} people are here now. Nobody is removed; new people can't join until fewer are
+            online.
+          </p>
+        )}
+        <Row label="Join mode" htmlFor="setting-join">
+          <Select
+            id="setting-join"
+            value={settings.joinMode}
+            options={[
+              { value: 'auto', label: JOIN_MODE.auto },
+              { value: 'ask', label: JOIN_MODE.ask },
+            ]}
+            onChange={(joinMode) => {
+              updateSettings({ joinMode })
+            }}
+          />
+        </Row>
+        <Row label="Who can export" htmlFor="setting-export">
+          <Select
+            id="setting-export"
+            value={settings.exportPolicy.mode}
+            options={[
+              { value: 'all', label: EXPORT_MODE.all },
+              { value: 'selected', label: EXPORT_MODE.selected },
+              { value: 'none', label: EXPORT_MODE.none },
+            ]}
+            onChange={(mode) => {
+              updateSettings({ exportPolicy: { mode, allowed: settings.exportPolicy.allowed } })
+            }}
+          />
+        </Row>
+        {settings.exportPolicy.mode === 'selected' && <ExportAllowList settings={settings} />}
+      </section>
+      <section>
+        <h3 className="text-fg-strong px-5 pb-1 text-[11px] font-bold uppercase">Danger zone</h3>
+        <div className="px-5 py-1">
+          <Button
+            variant="secondary"
+            className="text-error w-full"
+            data-testid="delete-room"
+            onClick={() => {
+              setConfirmDelete(true)
+            }}
+          >
+            Delete room…
+          </Button>
+        </div>
+        <ConfirmDialog
+          open={confirmDelete}
+          onOpenChange={setConfirmDelete}
+          title="Delete this room for everyone?"
+          description="Everyone is disconnected and the chat and tabs are gone for good. Nobody can rejoin with this code."
+          confirmLabel="Delete room"
+          onConfirm={deleteRoom}
+        />
+      </section>
+    </>
+  )
+}
+
 export function SettingsView() {
   const settings = useRoom((s) => s.info?.settings)
+  const isHost = useRoom((s) => s.info?.viewerRole === 'host')
   const theme = usePrefs((s) => s.theme)
   const toggleTheme = usePrefs((s) => s.toggleTheme)
   const autoCopy = usePrefs((s) => s.autoCopy)
@@ -29,9 +205,10 @@ export function SettingsView() {
             {theme === 'dark' ? 'Dark' : 'Light'}
           </button>
         </Row>
-        <Row label="Auto-copy new messages">
-          <label className="flex items-center gap-1.5">
+        <Row label="Auto-copy new messages" htmlFor="setting-autocopy">
+          <span className="flex items-center gap-1.5">
             <input
+              id="setting-autocopy"
               type="checkbox"
               checked={autoCopy}
               onChange={(e) => {
@@ -39,17 +216,10 @@ export function SettingsView() {
               }}
             />
             {autoCopy ? 'On' : 'Off'}
-          </label>
+          </span>
         </Row>
       </section>
-      {settings && (
-        <section>
-          <h3 className="text-fg-strong px-5 pb-1 text-[11px] font-bold uppercase">Room</h3>
-          <Row label="Max participants">{settings.maxParticipants}</Row>
-          <Row label="Join mode">{JOIN_MODE[settings.joinMode]}</Row>
-          <Row label="Export">{EXPORT_MODE[settings.exportPolicy.mode]}</Row>
-        </section>
-      )}
+      {settings && <RoomSettingsSection settings={settings} isHost={isHost} />}
     </div>
   )
 }

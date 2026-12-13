@@ -19,6 +19,9 @@ describe('resolveLanguage', () => {
 
 describe('highlight', () => {
   it('returns tokens carrying light and dark colours as CSS variables', async () => {
+    // Shiki gives up on a line after 500 ms. The first run compiles the grammar, which can take
+    // that long when every test suite runs at once, so warm it up and check the second run.
+    await highlight('const warm = 0', 'ts')
     const lines = await highlight('const x = 1\nlet y = "a"', 'ts')
     expect(lines).not.toBeNull()
     expect(lines).toHaveLength(2)
