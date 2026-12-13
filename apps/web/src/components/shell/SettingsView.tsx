@@ -17,6 +17,8 @@ export function SettingsView() {
   const settings = useRoom((s) => s.info?.settings)
   const theme = usePrefs((s) => s.theme)
   const toggleTheme = usePrefs((s) => s.toggleTheme)
+  const autoCopy = usePrefs((s) => s.autoCopy)
+  const setAutoCopy = usePrefs((s) => s.setAutoCopy)
 
   return (
     <div className="flex flex-col gap-4 pb-4">
@@ -26,6 +28,18 @@ export function SettingsView() {
           <button type="button" className="text-link hover:underline" onClick={toggleTheme}>
             {theme === 'dark' ? 'Dark' : 'Light'}
           </button>
+        </Row>
+        <Row label="Auto-copy new messages">
+          <label className="flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={autoCopy}
+              onChange={(e) => {
+                setAutoCopy(e.target.checked)
+              }}
+            />
+            {autoCopy ? 'On' : 'Off'}
+          </label>
         </Row>
       </section>
       {settings && (

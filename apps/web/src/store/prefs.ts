@@ -22,14 +22,22 @@ interface PrefsState {
   displayName: string | null
   themePref: ThemePref
   theme: Theme
+  /** Copy new messages from others to the clipboard (off by default). */
+  autoCopy: boolean
   setDisplayName: (name: string) => void
   toggleTheme: () => void
+  setAutoCopy: (on: boolean) => void
 }
 
 export const usePrefs = create<PrefsState>((set, get) => ({
   displayName: loadDisplayName(),
   themePref: loadThemePref(),
   theme: resolve(loadThemePref()),
+  autoCopy: local.get('autoCopy') === '1',
+  setAutoCopy: (on) => {
+    local.set('autoCopy', on ? '1' : '0')
+    set({ autoCopy: on })
+  },
   setDisplayName: (name) => {
     saveDisplayName(name)
     set({ displayName: name.trim() })

@@ -4,22 +4,22 @@ import { useConnection } from '@/store/connection'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
 import { removeMember, roomInfoFromView, upsertMember } from '@/store/roomModel'
-import { CONTROL_URL, HEALTH_URL } from './config'
-import { ControlClient } from './control/ControlClient'
-import { clearRoomSession, getClientId, loadRoomSession, saveRoomSession } from './identity'
+import {
+  onChatDeleted,
+  onChatEdited,
+  onChatMessage,
+  onRoomJoined,
+  onTyping,
+  resetChatState,
+} from './chat/chatActions'
+import { HEALTH_URL } from './config'
+import { control } from './connection'
+import { clearRoomSession, loadRoomSession, saveRoomSession } from './identity'
 
-/**
- * The app's single control connection, wired to the stores. UI code calls the exported actions;
- * they record an intent and run it as soon as the server is reachable (and again after reconnects).
+/*
+ * Wires the control connection to the stores. UI code calls the exported actions; they record an
+ * intent and run it as soon as the server is reachable (and again after reconnects).
  */
-export const control = new ControlClient({
-  url: CONTROL_URL,
-  hello: () => ({
-    type: 'hello',
-    clientId: getClientId(),
-    name: usePrefs.getState().displayName ?? 'Guest',
-  }),
-})
 
 let started = false
 
@@ -58,6 +58,7 @@ export function leaveRoom(): void {
   control.send({ type: 'room:leave' })
   if (code !== undefined) clearRoomSession(code)
   useRoom.setState({ intent: null, info: null, members: [], error: null })
+  resetChatState()
 }
 
 export function clearRoomError(): void {
@@ -122,6 +123,7 @@ function handleMessage(msg: ServerMessage): void {
         members: state.members,
         error: null,
       })
+      onRoomJoined(state)
       return
     }
 
@@ -133,7 +135,11 @@ function handleMessage(msg: ServerMessage): void {
           members: [],
           error: { code: msg.code, message: msg.message },
         })
-      } else if (msg.code !== 'invalid_message') {
+      } else if (
+        msg.code !== 'invalid_message' &&
+        // Deleting a message that was still pending may race with its send: nothing to report.
+        !(msg.requestType === 'chat:delete' && msg.code === 'not_found')
+      ) {
         toast.error(msg.message)
       }
       return
@@ -145,6 +151,19 @@ function handleMessage(msg: ServerMessage): void {
 
     case 'member:left':
       useRoom.setState((s) => ({ members: removeMember(s.members, msg.memberId) }))
+      return
+
+    case 'chat:message':
+      onChatMessage(msg.message)
+      return
+    case 'chat:edited':
+      onChatEdited(msg.message)
+      return
+    case 'chat:deleted':
+      onChatDeleted(msg.id)
+      return
+    case 'chat:typing':
+      onTyping(msg.memberId)
       return
   }
 }

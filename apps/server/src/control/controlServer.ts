@@ -7,6 +7,7 @@ import { getClientIp } from '../ip'
 import type { Logger } from '../log'
 import { RateLimiter } from '../rateLimit'
 import type { Result, RoomManager } from '../rooms/RoomManager'
+import { ChatService } from '../rooms/chat'
 import type { Connection } from '../rooms/types'
 
 /** WebSocket close code for policy violations (RFC 6455). */
@@ -28,6 +29,7 @@ export interface ControlServer {
 export function createControlServer(deps: ControlServerDeps): ControlServer {
   const { config, rooms, logger } = deps
   const wss = new WebSocketServer({ noServer: true, maxPayload: config.maxPayloadBytes })
+  const chat = new ChatService(rooms, logger)
 
   // Per-IP limiters (§5) shared by all sockets.
   const createLimiter = new RateLimiter(config.rateLimits.roomCreates)
@@ -176,6 +178,18 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
         return
       case 'me:rename':
         rooms.rename(conn, msg.name)
+        return
+      case 'chat:send':
+        reply(conn, msg.type, chat.send(conn, msg.id, msg.text))
+        return
+      case 'chat:edit':
+        reply(conn, msg.type, chat.edit(conn, msg.id, msg.text))
+        return
+      case 'chat:delete':
+        reply(conn, msg.type, chat.delete(conn, msg.id))
+        return
+      case 'chat:typing':
+        chat.typing(conn)
         return
     }
   }

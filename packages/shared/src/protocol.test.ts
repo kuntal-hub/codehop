@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { utf8ByteLength } from './text'
 import {
+  chatTextSchema,
   clientMessageSchema,
   memberViewSchema,
   parseClientMessage,
@@ -100,6 +102,8 @@ describe('views', () => {
         exportPolicy: { mode: 'all', allowed: [] },
       },
       you: memberId,
+      messages: [],
+      tombstones: [],
     }
     expect(
       roomViewSchema.safeParse({ ...base, viewerRole: 'member', members: [member] }).success,
@@ -125,5 +129,58 @@ describe('views', () => {
       JSON.stringify({ type: 'room:error', code: 'not_found', message: 'Room not found' }),
     )
     expect(r.ok).toBe(true)
+  })
+})
+
+describe('chat messages', () => {
+  const id = '01JF8ZK3Q4M5N6P7R8S9T0VWXY'
+
+  it('accepts send, edit, delete and typing', () => {
+    for (const msg of [
+      { type: 'chat:send', id, text: 'hello' },
+      { type: 'chat:edit', id, text: '```ts\nconst x = 1\n```' },
+      { type: 'chat:delete', id },
+      { type: 'chat:typing' },
+    ]) {
+      expect(clientMessageSchema.safeParse(msg).success).toBe(true)
+    }
+  })
+
+  it.each([
+    { type: 'chat:send', id: 'not-a-ulid', text: 'hi' },
+    { type: 'chat:send', id: id.toLowerCase(), text: 'hi' },
+    { type: 'chat:send', id, text: '' },
+    { type: 'chat:send', id, text: '   \n  ' },
+    { type: 'chat:edit', id },
+    { type: 'chat:delete' },
+  ])('rejects %j', (msg) => {
+    expect(clientMessageSchema.safeParse(msg).success).toBe(false)
+  })
+
+  it('limits text to 100 KB of UTF-8, not characters', () => {
+    const ascii = 'a'.repeat(100 * 1024)
+    expect(chatTextSchema.safeParse(ascii).success).toBe(true)
+    expect(chatTextSchema.safeParse(ascii + 'a').success).toBe(false)
+    // 3 bytes each in UTF-8: 40k chars = 120 KB.
+    expect(chatTextSchema.safeParse('€'.repeat(40_000)).success).toBe(false)
+    expect(utf8ByteLength('€')).toBe(3)
+  })
+
+  it('parses server chat events', () => {
+    const message = {
+      id,
+      authorId: memberId,
+      authorName: 'Ana',
+      text: 'hi',
+      createdAt: 1,
+      version: 1,
+    }
+    expect(parseServerMessage(JSON.stringify({ type: 'chat:message', message })).ok).toBe(true)
+    expect(
+      parseServerMessage(
+        JSON.stringify({ type: 'chat:edited', message: { ...message, version: 2, editedAt: 2 } }),
+      ).ok,
+    ).toBe(true)
+    expect(parseServerMessage(JSON.stringify({ type: 'chat:deleted', id })).ok).toBe(true)
   })
 })

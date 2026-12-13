@@ -1,0 +1,65 @@
+import type { ChatMessage } from '@codeshare/shared'
+import { describe, expect, it } from 'vitest'
+import {
+  applyDeleted,
+  applyEdited,
+  applyIncoming,
+  mergeJoined,
+  startsGroup,
+  type ChatEntry,
+} from './chatModel'
+
+const msg = (id: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({
+  id,
+  authorId: 'aaaaaaaaaaaaaaaa',
+  authorName: 'Ana',
+  text: id,
+  createdAt: 0,
+  version: 1,
+  ...extra,
+})
+const pending = (id: string): ChatEntry => ({ ...msg(id), pending: true })
+const ids = (l: ChatEntry[]) => l.map((m) => `${m.id}${m.pending ? '⏳' : ''}`)
+
+describe('chat model', () => {
+  it('appends new messages before pending ones', () => {
+    const list = applyIncoming([msg('a'), pending('p')], msg('b'))
+    expect(ids(list)).toEqual(['a', 'b', 'p⏳'])
+  })
+
+  it('confirms a pending message in place of the pending copy', () => {
+    const list = applyIncoming([msg('a'), pending('p1'), pending('p2')], msg('p1'))
+    expect(ids(list)).toEqual(['a', 'p1', 'p2⏳'])
+  })
+
+  it('ignores stale duplicates', () => {
+    const v2 = msg('a', { version: 2, text: 'new' })
+    expect(applyIncoming([v2], msg('a'))[0]?.text).toBe('new')
+  })
+
+  it('applies edits only with a newer or equal version', () => {
+    const list = [msg('a', { version: 3, text: 'v3' })]
+    expect(applyEdited(list, msg('a', { version: 2, text: 'v2' }))[0]?.text).toBe('v3')
+    expect(applyEdited(list, msg('a', { version: 4, text: 'v4' }))[0]?.text).toBe('v4')
+  })
+
+  it('turns deleted messages into placeholders', () => {
+    const [m] = applyDeleted([msg('a')], 'a')
+    expect(m).toMatchObject({ id: 'a', text: '', deleted: true })
+    expect(m && 'pending' in m).toBe(false)
+  })
+
+  it('keeps unconfirmed local messages when rejoining', () => {
+    const local = [msg('a'), pending('p1'), pending('p2'), pending('gone')]
+    const merged = mergeJoined([msg('a'), msg('p1')], ['gone'], local)
+    expect(ids(merged)).toEqual(['a', 'p1', 'p2⏳'])
+  })
+
+  it('groups consecutive messages by author within 5 minutes', () => {
+    const a = msg('a', { createdAt: 0 })
+    expect(startsGroup(undefined, a)).toBe(true)
+    expect(startsGroup(a, msg('b', { createdAt: 60_000 }))).toBe(false)
+    expect(startsGroup(a, msg('b', { createdAt: 6 * 60_000 }))).toBe(true)
+    expect(startsGroup(a, msg('b', { authorId: 'bbbbbbbbbbbbbbbb' }))).toBe(true)
+  })
+})

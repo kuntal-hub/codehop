@@ -9,7 +9,8 @@ export default defineConfig({
   retries: isCI ? 1 : 0,
   reporter: isCI ? 'github' : 'list',
   use: {
-    baseURL: 'http://localhost:5173',
+    // E2E runs against the production build (vite preview), not the dev server.
+    baseURL: 'http://localhost:4173',
     trace: 'retain-on-failure',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
@@ -18,14 +19,15 @@ export default defineConfig({
       command: 'pnpm --filter @codeshare/server exec tsx src/index.ts',
       url: 'http://localhost:8787/health',
       reuseExistingServer: !isCI,
-      env: { LOG_LEVEL: 'silent', PORT: '8787' },
+      // Every browser context shares one IP here, so allow more room creations per minute.
+      env: { LOG_LEVEL: 'silent', PORT: '8787', ROOM_CREATE_LIMIT_PER_MIN: '1000' },
       timeout: 60_000,
     },
     {
-      command: 'pnpm --filter @codeshare/web dev',
-      url: 'http://localhost:5173',
+      command: 'pnpm --filter @codeshare/web build && pnpm --filter @codeshare/web preview',
+      url: 'http://localhost:4173',
       reuseExistingServer: !isCI,
-      timeout: 60_000,
+      timeout: 120_000,
     },
   ],
 })

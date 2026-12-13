@@ -1,5 +1,19 @@
-import type { HostMemberView, MemberView, RoomView } from '@codeshare/shared'
-import { isOnline, type Member, type Room } from './types'
+import type { ChatMessage, HostMemberView, MemberView, RoomView } from '@codeshare/shared'
+import { isOnline, type Member, type Room, type StoredMessage } from './types'
+
+/** Public view of a chat message (never includes the author's clientId). */
+export function toChatView(m: StoredMessage): ChatMessage {
+  return {
+    id: m.id,
+    authorId: m.authorId,
+    authorName: m.authorName,
+    text: m.text,
+    createdAt: m.createdAt,
+    version: m.version,
+    ...(m.editedAt !== undefined ? { editedAt: m.editedAt } : {}),
+    ...(m.deleted ? { deleted: true as const } : {}),
+  }
+}
 
 /**
  * Builds the public view of a member. Fields are copied explicitly (never spread) so that private
@@ -49,6 +63,8 @@ export function toRoomView(room: Room, viewer: Member): RoomView {
     hostMemberId: hostMemberId(room),
     settings: structuredClone(room.settings),
     you: viewer.memberId,
+    messages: room.messages.map(toChatView),
+    tombstones: [...room.tombstones],
   }
   return isHost(room, viewer)
     ? { ...base, viewerRole: 'host', members: members.map((m) => toHostMemberView(room, m)) }

@@ -40,6 +40,14 @@ export class RoomManager {
     return this.rooms.get(code)
   }
 
+  /** The room and member a connection currently belongs to. */
+  contextOf(conn: Connection): { room: Room; member: Member } | undefined {
+    if (conn.roomCode === undefined || conn.clientId === undefined) return undefined
+    const room = this.rooms.get(conn.roomCode)
+    const member = room?.members.get(conn.clientId)
+    return room && member ? { room, member } : undefined
+  }
+
   isRecentlyDeleted(code: string): boolean {
     this.pruneRecentlyDeleted()
     return this.recentlyDeleted.has(code)
@@ -76,6 +84,9 @@ export class RoomManager {
       members: new Map(),
       blocked: { clientIds: new Set(), ips: new Set() },
       sessions: new Map(),
+      messages: [],
+      messageIndex: new Map(),
+      tombstones: new Set(),
       idleTimer: undefined,
     }
     this.rooms.set(code, room)
@@ -284,15 +295,19 @@ export class RoomManager {
     )
   }
 
-  /** Sends a per-recipient message to every live connection in the room. */
-  private broadcast(
+  /**
+   * Sends a per-recipient message to every live connection in the room. `build` may return null
+   * to skip a viewer.
+   */
+  broadcast(
     room: Room,
-    build: (viewer: Member) => ServerMessage,
+    build: (viewer: Member) => ServerMessage | null,
     except?: Connection,
   ): void {
     for (const viewer of room.members.values()) {
       if (viewer.connections.size === 0) continue
       const msg = build(viewer)
+      if (msg === null) continue
       for (const c of viewer.connections) if (c !== except) c.send(msg)
     }
   }

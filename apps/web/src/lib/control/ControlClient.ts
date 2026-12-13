@@ -36,14 +36,37 @@ export class ControlClient {
   start(): void {
     if (!this.stopped) return
     this.stopped = false
+    window.addEventListener('offline', this.handleOffline)
+    window.addEventListener('online', this.handleOnline)
     this.connect()
   }
 
   stop(): void {
     this.stopped = true
+    window.removeEventListener('offline', this.handleOffline)
+    window.removeEventListener('online', this.handleOnline)
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
     this.ws?.close()
     this.ws = null
+  }
+
+  /** The browser says the network is gone: don't wait for a dead socket to time out. */
+  private readonly handleOffline = (): void => {
+    const ws = this.ws
+    if (!ws) return
+    this.ws = null
+    ws.close()
+    this.setStatus('disconnected')
+    this.scheduleReconnect()
+  }
+
+  /** Network is back: reconnect now instead of waiting for the backoff timer. */
+  private readonly handleOnline = (): void => {
+    if (this.stopped || this.ws) return
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+    this.reconnectTimer = null
+    this.attempt = 0
+    this.connect()
   }
 
   /** Sends if the handshake is done; returns false otherwise. */
@@ -84,7 +107,8 @@ export class ControlClient {
       ws.send(JSON.stringify(this.opts.hello()))
     }
     ws.onmessage = (event: MessageEvent) => {
-      if (typeof event.data !== 'string') return
+      // Ignore late frames from a socket we already abandoned.
+      if (this.ws !== ws || typeof event.data !== 'string') return
       const parsed = parseServerMessage(event.data)
       if (!parsed.ok) {
         console.warn('[control] ignored invalid server message:', parsed.error)
@@ -113,6 +137,7 @@ export class ControlClient {
     const base = Math.min(max, 500 * 2 ** this.attempt)
     const delay = base / 2 + Math.random() * (base / 2)
     this.attempt++
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
     this.reconnectTimer = setTimeout(() => {
       this.connect()
     }, delay)

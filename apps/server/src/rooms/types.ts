@@ -39,7 +39,25 @@ export interface Room {
   readonly blocked: { clientIds: Set<string>; ips: Set<string> }
   /** sessionToken → clientId */
   readonly sessions: Map<string, string>
+  /** Newest messages, oldest first (≤ LIMITS.maxMessages). Deleted ones stay as placeholders. */
+  readonly messages: StoredMessage[]
+  readonly messageIndex: Map<string, StoredMessage>
+  /** Ids of deleted messages (bounded). */
+  readonly tombstones: Set<string>
   idleTimer: NodeJS.Timeout | undefined
+}
+
+/** A chat message as the server keeps it: the public fields plus the author's private clientId. */
+export interface StoredMessage {
+  readonly id: string
+  readonly authorClientId: string
+  readonly authorId: string
+  readonly authorName: string
+  text: string
+  readonly createdAt: number
+  editedAt: number | undefined
+  version: number
+  deleted: boolean
 }
 
 export function isOnline(member: Member): boolean {

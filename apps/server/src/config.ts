@@ -14,6 +14,8 @@ const envSchema = z.object({
    */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
   LOG_LEVEL: z.enum(['info', 'silent']).default('info'),
+  /** Room creations allowed per IP per minute (§5). Raised only for automated tests. */
+  ROOM_CREATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).default(5),
 })
 
 export interface RateLimitConfig {
@@ -57,7 +59,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     pingIntervalMs: 30_000,
     maxPayloadBytes: 512 * 1024,
     rateLimits: {
-      roomCreates: { limit: 5, windowMs: 60_000 },
+      roomCreates: { limit: parsed.ROOM_CREATE_LIMIT_PER_MIN, windowMs: 60_000 },
       failedJoins: { limit: 10, windowMs: 60_000 },
       socketMessages: { limit: 30, windowMs: 10_000 },
       invalidMessages: { limit: 20, windowMs: 60_000 },
