@@ -15,8 +15,11 @@ import type { MemberInfo, RoomInfo } from '@/store/roomModel'
  * room, and the server merges the copies. These helpers build what is sent.
  */
 
-/** A frame stays well under the server's 1 MB message limit. */
-export const CHAT_BATCH_BYTES = 512 * 1024
+/**
+ * Messages per frame, in bytes. The server accepts frames of up to 512 KB; this leaves room for
+ * the JSON around the messages (one message is at most 100 KB).
+ */
+export const CHAT_BATCH_BYTES = 400 * 1024
 
 export function buildSnapshot(input: {
   info: RoomInfo
@@ -57,35 +60,45 @@ export interface ChatBatch {
   tombstones: string[]
 }
 
+/** Splits `items` into frames of at most `CHAT_BATCH_BYTES` (as JSON) and 500 items. */
+export function batchBySize<T>(items: T[]): T[][] {
+  const batches: T[][] = []
+  let current: T[] = []
+  let bytes = 0
+  for (const item of items) {
+    const size = encoder.encode(JSON.stringify(item)).length
+    if (current.length > 0 && (bytes + size > CHAT_BATCH_BYTES || current.length >= 500)) {
+      batches.push(current)
+      current = []
+      bytes = 0
+    }
+    current.push(item)
+    bytes += size
+  }
+  if (current.length > 0) batches.push(current)
+  return batches
+}
+
 /**
- * Our confirmed chat history, split into frames of at most 500 messages and ~512 KB. Pending
- * messages are left out: they are re-sent as ordinary messages.
+ * Our confirmed chat history, split into frames (see `batchBySize`). Pending messages are left
+ * out: they are re-sent as ordinary messages.
  */
 export function chatBatches(entries: ChatEntry[]): ChatBatch[] {
-  const confirmed = entries.filter((m) => m.pending !== true).slice(-LIMITS.maxMessages)
+  const confirmed: ChatMessage[] = entries
+    .filter((m) => m.pending !== true)
+    .slice(-LIMITS.maxMessages)
+    .map(({ pending: _pending, ...message }) => message)
   const tombstones = confirmed
     .filter((m) => m.deleted === true)
     .map((m) => m.id)
     .slice(-MAX_TOMBSTONES)
-  const batches: ChatBatch[] = []
-  let current: ChatMessage[] = []
-  let bytes = 0
-  for (const entry of confirmed) {
-    const { pending: _pending, ...message } = entry
-    const size = encoder.encode(JSON.stringify(message)).length
-    if (current.length > 0 && (bytes + size > CHAT_BATCH_BYTES || current.length >= 500)) {
-      batches.push({ messages: current, tombstones: [] })
-      current = []
-      bytes = 0
-    }
-    current.push(message)
-    bytes += size
-  }
-  if (current.length > 0 || tombstones.length > 0) {
-    batches.push({ messages: current, tombstones: [] })
-  }
+  const batches: ChatBatch[] = batchBySize(confirmed).map((messages) => ({
+    messages,
+    tombstones: [],
+  }))
   // Tombstones ride on the last frame.
   const last = batches.at(-1)
   if (last) last.tombstones = tombstones
+  else if (tombstones.length > 0) batches.push({ messages: [], tombstones })
   return batches
 }

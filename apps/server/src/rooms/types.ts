@@ -66,6 +66,8 @@ export interface Room {
    * host secret can (re)claim the host role. Undefined for rooms created normally.
    */
   restoreUntil: number | undefined
+  /** Created from an export: until then its host may import chat history (§10). */
+  importUntil: number | undefined
 }
 
 /** A pending `ask`-mode join request. */

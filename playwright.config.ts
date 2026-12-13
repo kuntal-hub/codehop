@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
+import { FAKE_CAMERA_FILE } from './e2e/fakeCamera'
 
 const isCI = process.env.CI === 'true'
 
@@ -13,7 +14,26 @@ export default defineConfig({
     baseURL: 'http://localhost:4173',
     trace: 'retain-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /qr-scan\.spec\.ts/ },
+    {
+      // A fake camera that plays a QR video the test writes before opening the scanner.
+      name: 'camera',
+      testMatch: /qr-scan\.spec\.ts/,
+      use: {
+        ...devices['Desktop Chrome'],
+        permissions: ['camera'],
+        launchOptions: {
+          args: [
+            '--use-fake-device-for-media-stream',
+            // Without this Chromium refuses the camera (NotSupportedError) despite the permission.
+            '--use-fake-ui-for-media-stream',
+            `--use-file-for-fake-video-capture=${FAKE_CAMERA_FILE}`,
+          ],
+        },
+      },
+    },
+  ],
   webServer: [
     {
       command: 'pnpm --filter @codeshare/server exec tsx src/index.ts',

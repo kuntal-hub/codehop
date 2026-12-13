@@ -81,6 +81,7 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
     sockets.set(ws, state)
     // Per-socket limiters (§13), keyed by a constant since each socket has its own instance.
     const messageLimiter = new RateLimiter(config.rateLimits.socketMessages)
+    const bulkLimiter = new RateLimiter(BULK_CHAT_LIMIT)
     const invalidLimiter = new RateLimiter(config.rateLimits.invalidMessages)
     let rateLimitNotified = false
     logger.event('control.open', { conn: conn.id, sockets: sockets.size })
@@ -93,7 +94,10 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
       state.alive = true
 
       // Restored chat history arrives in many frames at once; everything else is rate limited.
-      if (!isRestoreChat(data, isBinary) && !messageLimiter.tryHit('s')) {
+      // Restored or imported chat history arrives in many frames at once: those have their own,
+      // looser limit instead of the general one.
+      const limiter = isBulkChat(data, isBinary) ? bulkLimiter : messageLimiter
+      if (!limiter.tryHit('s')) {
         if (!rateLimitNotified) {
           rateLimitNotified = true
           conn.send(error('rate_limited', 'Slow down: too many messages.'))
@@ -169,7 +173,7 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
           )
           return
         }
-        reply(conn, msg.type, rooms.create(conn, msg.settings))
+        reply(conn, msg.type, rooms.create(conn, msg.settings, msg.fromImport === true))
         return
       }
       case 'room:join': {
@@ -192,6 +196,9 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
         reply(conn, msg.type, result)
         return
       }
+      case 'room:import:chat':
+        reply(conn, msg.type, chat.importBatch(conn, msg.messages))
+        return
       case 'room:restore:chat':
         reply(conn, msg.type, chat.restoreBatch(conn, msg.code, msg.messages, msg.tombstones))
         return
@@ -290,11 +297,17 @@ function error(
   }
 }
 
-/** Cheap check on the raw frame, before parsing, so the rate limiter can let restores through. */
-function isRestoreChat(data: RawData, isBinary: boolean): boolean {
+/** Frames of restored or imported chat history (500 messages of 100 KB need ~125 frames). */
+const BULK_CHAT_LIMIT = { limit: 150, windowMs: 60_000 }
+
+/** Cheap check on the raw frame, before parsing, to pick the rate limiter. */
+function isBulkChat(data: RawData, isBinary: boolean): boolean {
   if (isBinary) return false
   const head = (Buffer.isBuffer(data) ? data : Buffer.from(rawToString(data))).subarray(0, 40)
-  return head.toString('utf8').startsWith('{"type":"room:restore:chat"')
+  const text = head.toString('utf8')
+  return (
+    text.startsWith('{"type":"room:restore:chat"') || text.startsWith('{"type":"room:import:chat"')
+  )
 }
 
 function rawToString(data: RawData): string {

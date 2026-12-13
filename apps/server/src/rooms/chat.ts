@@ -1,6 +1,12 @@
-import { LIMITS, MAX_TOMBSTONES, utf8ByteLength, type ChatMessage } from '@codeshare/shared'
+import {
+  LIMITS,
+  MAX_TOMBSTONES,
+  utf8ByteLength,
+  type ChatMessage,
+  type ImportedMessage,
+} from '@codeshare/shared'
 import { SERVER_FULL_MESSAGE, type ContentBudget } from '../budget'
-import { ulid } from '../crypto'
+import { deriveMemberId, ulid } from '../crypto'
 import type { Logger } from '../log'
 import type { HostChangeReason, Result, RoomManager } from './RoomManager'
 import type { Connection, Member, Room, StoredMessage } from './types'
@@ -245,6 +251,52 @@ export class ChatService {
       this.rooms.broadcast(room, () => ({ type: 'chat:deleted', id }), conn)
     }
     this.logger.event('chat.restored', { added: added.length, messages: room.messages.length })
+    return ok
+  }
+
+  /**
+   * Adds chat history from an export to a room just created from it (§10). Host only, and only
+   * for a short while after creation. Imported messages belong to placeholder authors, so nobody
+   * can edit them; the host can still delete them.
+   */
+  importBatch(conn: Connection, messages: ImportedMessage[]): Result {
+    const ctx = this.rooms.contextOf(conn)
+    if (!ctx) return notInRoom
+    const { room, member } = ctx
+    if (!isHost(room, member) || room.importUntil === undefined || this.now() >= room.importUntil) {
+      return { ok: false, code: 'forbidden', message: 'Chat history can no longer be imported.' }
+    }
+    const fresh = messages.filter((m) => !room.messageIndex.has(m.id) && !room.tombstones.has(m.id))
+    const bytes = fresh.reduce((n, m) => n + utf8ByteLength(m.text), 0)
+    if (!this.budget.fits(bytes)) return serverFull
+
+    const added: StoredMessage[] = []
+    for (const m of fresh) {
+      const message: StoredMessage = {
+        id: m.id,
+        // Same name → same placeholder author, so messages still group by person.
+        authorId: deriveMemberId(room.code, `import:${m.authorName}`),
+        authorName: m.authorName,
+        text: m.text,
+        createdAt: m.createdAt,
+        editedAt: m.editedAt,
+        version: m.editedAt !== undefined ? 2 : 1,
+        deleted: false,
+        system: false,
+      }
+      room.messages.push(message)
+      room.messageIndex.set(message.id, message)
+      this.budget.add(sizeOf(message))
+      added.push(message)
+    }
+    room.messages.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    this.trimHistory(room)
+    for (const m of added) {
+      if (!room.messageIndex.has(m.id)) continue
+      const view = toChatView(m)
+      this.rooms.broadcast(room, () => ({ type: 'chat:message', message: view }))
+    }
+    this.logger.event('chat.imported', { added: added.length, messages: room.messages.length })
     return ok
   }
 

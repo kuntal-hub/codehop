@@ -4,6 +4,7 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router'
 import { Codicon } from '@/components/Codicon'
 import { StatusBar } from '@/components/shell/StatusBar'
 import { WakeBanner } from '@/components/WakeBanner'
+import { EXPORT_FORMATS, downloadExport } from '@/lib/export/exportRoom'
 import { Button } from '@/components/ui/button'
 import { clearRoomError, joinRoom, leaveRoom } from '@/lib/session'
 import { useConnection } from '@/store/connection'
@@ -83,6 +84,7 @@ export function RoomPage() {
   const error = useRoom((s) => s.error)
   const waiting = useRoom((s) => s.waiting)
   const reconnecting = useRoom((s) => s.reconnecting)
+  const endedExport = useRoom((s) => s.endedExport)
   const connected = useConnection((s) => s.status === 'connected')
 
   useEffect(() => {
@@ -115,6 +117,24 @@ export function RoomPage() {
           {copy.title}
         </h1>
         <p className="text-muted">{copy.hint ?? error.message}</p>
+        {error.code === 'ended' && endedExport && (
+          <div className="flex w-full flex-col gap-2" data-testid="ended-export">
+            <p className="text-fg text-[13px]">
+              Save what was in the room before you leave this page. Nothing else is kept.
+            </p>
+            {EXPORT_FORMATS.map(({ format, label, icon }) => (
+              <Button
+                key={format}
+                variant="secondary"
+                size="touch"
+                onClick={() => void downloadExport(format, endedExport)}
+              >
+                <Codicon name={icon} />
+                Export {label}
+              </Button>
+            ))}
+          </div>
+        )}
         <div className="flex gap-2">
           {copy.retry !== undefined && (
             <Button

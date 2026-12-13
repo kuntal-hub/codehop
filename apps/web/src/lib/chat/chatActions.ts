@@ -1,4 +1,5 @@
 import type { ChatMessage, RoomView } from '@codeshare/shared'
+import { toast } from 'sonner'
 import { monotonicFactory } from 'ulid'
 import { useChat } from '@/store/chat'
 import {
@@ -10,6 +11,7 @@ import {
   type ChatEntry,
 } from '@/store/chatModel'
 import { useRoom } from '@/store/room'
+import { copyWithToast } from '../clipboard'
 import { control } from '../connection'
 import { autoCopyMessage } from './autoCopy'
 
@@ -74,6 +76,18 @@ export function deleteChat(id: string): void {
     messages: applyDeleted(s.messages, id),
     queued: [...s.queued, { kind: 'delete', id }],
   }))
+}
+
+/** Copies the raw text of the newest message (Ctrl/Cmd+Shift+C). */
+export function copyLastMessage(): void {
+  const last = useChat
+    .getState()
+    .messages.findLast((m) => m.deleted !== true && m.system !== true && m.text !== '')
+  if (!last) {
+    toast.info('No messages to copy yet.')
+    return
+  }
+  void copyWithToast(last.text, `Copied ${last.authorName}’s message`)
 }
 
 /** Throttled "typing…" signal. */

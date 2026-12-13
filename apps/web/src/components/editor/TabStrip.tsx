@@ -39,7 +39,7 @@ export function TabStrip() {
   const full = tabs.length >= LIMITS.maxTabs
 
   return (
-    <div className="bg-tabs flex h-[35px] shrink-0 items-stretch">
+    <div className="bg-tabs flex h-[35px] shrink-0 items-stretch max-[899px]:h-11">
       <div
         role="tablist"
         aria-label="Editor tabs"

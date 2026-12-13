@@ -27,6 +27,8 @@ import {
 export type Result = { ok: true } | { ok: false; code: ErrorCode; message: string }
 
 const RECENTLY_DELETED_MS = 60 * 60_000
+/** How long after creating a room from an export its chat history may be imported. */
+export const IMPORT_WINDOW_MS = 60_000
 const ok: Result = { ok: true }
 const notInRoom: Result = { ok: false, code: 'not_in_room', message: 'Join a room first.' }
 const notFound: Result = { ok: false, code: 'not_found', message: 'Room not found.' }
@@ -150,7 +152,7 @@ export class RoomManager {
   // Create / join / leave
   // -------------------------------------------------------------------------
 
-  create(conn: Connection, input: Partial<RoomSettings> | undefined): Result {
+  create(conn: Connection, input: Partial<RoomSettings> | undefined, fromImport = false): Result {
     if (conn.clientId === undefined || conn.name === undefined) return helloRequired()
     if (this.rooms.size >= this.opts.maxRooms) return maxRooms()
     this.cancelRequest(conn)
@@ -161,6 +163,7 @@ export class RoomManager {
     const room = this.newRoom(code, this.now(), mergeSettings(DEFAULT_ROOM_SETTINGS, input))
     room.hostMemberId = memberId
     room.hostEpoch = 0
+    if (fromImport) room.importUntil = this.now() + IMPORT_WINDOW_MS
     this.rooms.set(code, room)
     this.opts.logger.event('room.created', { rooms: this.rooms.size })
 
@@ -510,6 +513,7 @@ export class RoomManager {
       hostTransferTimer: undefined,
       hostVacant: false,
       restoreUntil: undefined,
+      importUntil: undefined,
     }
   }
 

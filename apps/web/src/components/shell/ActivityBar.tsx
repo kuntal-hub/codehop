@@ -1,13 +1,13 @@
 import { useNavigate } from 'react-router'
 import { Codicon } from '@/components/Codicon'
 import { Tooltip } from '@/components/ui/tooltip'
-import { copyWithToast } from '@/lib/clipboard'
-import { roomLink } from '@/lib/config'
 import { leaveRoom } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { useRoom } from '@/store/room'
+import { setShareOpen, type SideView } from '@/store/ui'
+import { ExportMenu } from './ExportMenu'
 
-export type SideView = 'explorer' | 'people' | 'settings'
+export type { SideView }
 
 function ActivityButton({
   icon,
@@ -65,7 +65,6 @@ export function ActivityBar({
   onToggleChat: () => void
 }) {
   const navigate = useNavigate()
-  const code = useRoom((s) => s.info?.code)
   const waitingCount = useRoom((s) => (s.info?.viewerRole === 'host' ? s.joinRequests.length : 0))
 
   return (
@@ -74,6 +73,7 @@ export function ActivityBar({
         <ActivityButton
           icon="files"
           label="Explorer (tabs)"
+          testId="activity-explorer"
           active={view === 'explorer'}
           onClick={() => {
             onSelectView('explorer')
@@ -97,11 +97,13 @@ export function ActivityBar({
         />
         <ActivityButton
           icon="live-share"
-          label="Copy room link"
+          label="Share (QR code and link)"
+          testId="activity-share"
           onClick={() => {
-            if (code !== undefined) void copyWithToast(roomLink(code), 'Room link copied')
+            setShareOpen(true)
           }}
         />
+        <ExportMenu />
       </div>
       <div className="flex flex-col">
         <ActivityButton
@@ -115,6 +117,7 @@ export function ActivityBar({
         <ActivityButton
           icon="settings-gear"
           label="Settings"
+          testId="activity-settings"
           active={view === 'settings'}
           onClick={() => {
             onSelectView('settings')

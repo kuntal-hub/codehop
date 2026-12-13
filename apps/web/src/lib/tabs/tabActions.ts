@@ -4,6 +4,8 @@ import {
   fileNameForTab,
   tabLanguageFromFileName,
   tabLanguageFromHint,
+  tabTitleSchema,
+  utf8ByteLength,
   type RoomView,
   type TabLanguage,
   type TabMeta,
@@ -33,10 +35,23 @@ let collabLoading: Promise<CollabManager> | null = null
 function loadCollab(): Promise<CollabManager> {
   collabLoading ??= import('../collab/collab').then((mod) => {
     mod.collab.onRejected = onRejected
+    mod.collab.subscribe(flushFills)
     collab = mod.collab
     return mod.collab
   })
   return collabLoading
+}
+
+/** Imported tabs too large for `tab:create`: filled through the editor once synced. */
+const pendingFills = new Map<string, string>()
+
+function flushFills(): void {
+  for (const [id, content] of pendingFills) {
+    const doc = collab?.get(id)
+    if (!doc?.synced) continue
+    pendingFills.delete(id)
+    if (doc.text.length === 0) doc.text.insert(0, content)
+  }
 }
 
 /** Opens or closes tab documents to match the current room and tab list. */
@@ -107,6 +122,7 @@ export function onTabClosed(id: string): void {
 
 export function resetTabs(): void {
   pendingCreates.clear()
+  pendingFills.clear()
   useTabs.setState({ tabs: [], activeId: null })
   collab?.leave()
 }
@@ -164,9 +180,28 @@ export function createTab(
   })
 }
 
+/**
+ * A tab from an imported export. Content up to 100 KB goes with `tab:create`; larger content (up
+ * to 1 MB) is typed into the tab's document once it is synced.
+ */
+export function importTab(title: string, language: TabLanguage, content: string): void {
+  const id = ulid()
+  const parsed = tabTitleSchema.safeParse(title)
+  const safeTitle = parsed.success ? parsed.data : nextUntitled(useTabs.getState().tabs)
+  const inline = utf8ByteLength(content) <= LIMITS.maxMessageBytes
+  if (!inline) pendingFills.set(id, content)
+  control.send({
+    type: 'tab:create',
+    id,
+    title: safeTitle,
+    language,
+    ...(inline && content !== '' ? { content } : {}),
+  })
+}
+
 /** "Open as new tab" on a chat message: its first code block, or the whole text. */
 export function openMessageAsTab(text: string, authorName: string): void {
-  const block = /```([^\n`]*)\n([\s\S]*?)\n?```/.exec(text)
+  const block = /``([^\n`]*)\n([\s\S]*?)\n?``/.exec(text)
   const hint = block?.[1]?.trim().split(/\s+/)[0]
   const language = (block ? tabLanguageFromHint(hint) : 'markdown') ?? 'plaintext'
   const content = block?.[2] ?? text

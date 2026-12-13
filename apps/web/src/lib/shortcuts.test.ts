@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest'
+import { matchShortcut, shortcutLabel, type KeyLike } from './shortcuts'
+
+const key = (k: Partial<KeyLike> & { key: string; code: string }): KeyLike => ({
+  ctrlKey: false,
+  metaKey: false,
+  altKey: false,
+  shiftKey: false,
+  ...k,
+})
+
+describe('matchShortcut', () => {
+  it('opens the palette with Ctrl+Shift+P (Cmd on a Mac) or F1', () => {
+    expect(
+      matchShortcut(key({ key: 'P', code: 'KeyP', ctrlKey: true, shiftKey: true }), false),
+    ).toEqual({ id: 'palette' })
+    expect(
+      matchShortcut(key({ key: 'p', code: 'KeyP', metaKey: true, shiftKey: true }), true),
+    ).toEqual({ id: 'palette' })
+    expect(matchShortcut(key({ key: 'F1', code: 'F1' }), false)).toEqual({ id: 'palette' })
+    // Cmd on Windows (the Windows key) and Ctrl on a Mac don't count.
+    expect(
+      matchShortcut(key({ key: 'P', code: 'KeyP', metaKey: true, shiftKey: true }), false),
+    ).toBeNull()
+    expect(
+      matchShortcut(key({ key: 'P', code: 'KeyP', ctrlKey: true, shiftKey: true }), true),
+    ).toBeNull()
+  })
+
+  it('copies the last message with Ctrl/Cmd+Shift+C or Alt+Shift+C', () => {
+    expect(
+      matchShortcut(key({ key: 'C', code: 'KeyC', ctrlKey: true, shiftKey: true }), false),
+    ).toEqual({ id: 'copyLastMessage' })
+    expect(
+      matchShortcut(key({ key: 'Ç', code: 'KeyC', altKey: true, shiftKey: true }), true),
+    ).toEqual({ id: 'copyLastMessage' })
+    // Plain Ctrl+C stays a normal copy.
+    expect(matchShortcut(key({ key: 'c', code: 'KeyC', ctrlKey: true }), false)).toBeNull()
+  })
+
+  it('focuses chat with Ctrl/Cmd+K, on any keyboard layout', () => {
+    expect(matchShortcut(key({ key: 'k', code: 'KeyK', ctrlKey: true }), false)).toEqual({
+      id: 'focusChat',
+    })
+    // Dvorak: the K character sits on another key.
+    expect(matchShortcut(key({ key: 'k', code: 'KeyV', metaKey: true }), true)).toEqual({
+      id: 'focusChat',
+    })
+    expect(
+      matchShortcut(key({ key: 'K', code: 'KeyK', ctrlKey: true, shiftKey: true }), false),
+    ).toBeNull()
+  })
+
+  it('switches tabs with Alt+1…9 by physical key (Option+1 types ¡ on a Mac)', () => {
+    expect(matchShortcut(key({ key: '¡', code: 'Digit1', altKey: true }), true)).toEqual({
+      id: 'switchTab',
+      index: 0,
+    })
+    expect(matchShortcut(key({ key: '9', code: 'Digit9', altKey: true }), false)).toEqual({
+      id: 'switchTab',
+      index: 8,
+    })
+    expect(matchShortcut(key({ key: '0', code: 'Digit0', altKey: true }), false)).toBeNull()
+    // AltGr (Ctrl+Alt on Windows) types characters; leave it alone.
+    expect(
+      matchShortcut(key({ key: '@', code: 'Digit2', altKey: true, ctrlKey: true }), false),
+    ).toBeNull()
+  })
+
+  it('ignores ordinary typing', () => {
+    expect(matchShortcut(key({ key: 'a', code: 'KeyA' }), false)).toBeNull()
+    expect(matchShortcut(key({ key: 'Enter', code: 'Enter', ctrlKey: true }), false)).toBeNull()
+  })
+})
+
+describe('shortcutLabel', () => {
+  it('uses the platform’s modifier names', () => {
+    expect(shortcutLabel('palette', false)).toBe('Ctrl+Shift+P')
+    expect(shortcutLabel('palette', true)).toBe('⌘⇧P')
+    expect(shortcutLabel('switchTab', false)).toBe('Alt+1…9')
+  })
+})

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels'
 import { layoutStorage } from '@/lib/storage'
 import { ActivityBar, type SideView } from './ActivityBar'
@@ -6,6 +6,10 @@ import { ChatPanel } from '@/components/chat/ChatPanel'
 import { EditorArea } from '@/components/editor/EditorArea'
 import { RoomStatusBar } from './RoomStatusBar'
 import { SideBar } from './SideBar'
+import { MobileShell } from './MobileShell'
+import { RoomOverlays } from './RoomOverlays'
+import { useMediaQuery } from '@/lib/useMediaQuery'
+import { focusChatInput, registerShell } from '@/store/ui'
 
 function ResizeHandle() {
   return (
@@ -13,8 +17,21 @@ function ResizeHandle() {
   )
 }
 
-/** The VS Code-like workspace: activity bar, side bar, editor group, chat panel, status bar. */
+/** Below this width the room shows one view at a time (§12). */
+export const MOBILE_QUERY = '(max-width: 899px)'
+
 export function RoomShell() {
+  const mobile = useMediaQuery(MOBILE_QUERY)
+  return (
+    <>
+      {mobile ? <MobileShell /> : <DesktopShell />}
+      <RoomOverlays />
+    </>
+  )
+}
+
+/** The VS Code-like workspace: activity bar, side bar, editor group, chat panel, status bar. */
+function DesktopShell() {
   const [view, setView] = useState<SideView>('explorer')
   const [sideCollapsed, setSideCollapsed] = useState(false)
   const [chatCollapsed, setChatCollapsed] = useState(false)
@@ -36,6 +53,31 @@ export function RoomShell() {
     if (panel?.isCollapsed()) panel.expand()
     else panel?.collapse()
   }
+
+  useEffect(
+    () =>
+      registerShell({
+        toggleChat: () => {
+          const panel = chatRef.current
+          if (panel?.isCollapsed()) panel.expand()
+          else panel?.collapse()
+        },
+        toggleSideBar: () => {
+          const panel = sideRef.current
+          if (panel?.isCollapsed()) panel.expand()
+          else panel?.collapse()
+        },
+        showView: (next) => {
+          setView(next)
+          sideRef.current?.expand()
+        },
+        focusChat: () => {
+          chatRef.current?.expand()
+          focusChatInput()
+        },
+      }),
+    [chatRef, sideRef],
+  )
 
   return (
     <div className="flex h-full flex-col">

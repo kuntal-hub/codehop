@@ -1,0 +1,77 @@
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { ShareDialog } from '@/components/share/ShareDialog'
+import { copyLastMessage } from '@/lib/chat/chatActions'
+import { isMacPlatform, matchShortcut } from '@/lib/shortcuts'
+import { setActiveTab } from '@/lib/tabs/tabActions'
+import { useRoom } from '@/store/room'
+import { useTabs } from '@/store/tabs'
+import { setPaletteOpen, setShareOpen, shell, useUi } from '@/store/ui'
+
+const CommandPalette = lazy(() => import('@/components/palette/CommandPalette'))
+
+/** Global shortcuts (§12). Listens in the capture phase, so it runs before Monaco/CodeMirror. */
+function useGlobalShortcuts(): void {
+  useEffect(() => {
+    const mac = isMacPlatform()
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return
+      const shortcut = matchShortcut(e, mac)
+      if (!shortcut) return
+      e.preventDefault()
+      e.stopPropagation()
+      switch (shortcut.id) {
+        case 'palette':
+          setPaletteOpen(!useUi.getState().paletteOpen)
+          return
+        case 'copyLastMessage':
+          copyLastMessage()
+          return
+        case 'focusChat':
+          setPaletteOpen(false)
+          shell.focusChat()
+          return
+        case 'switchTab': {
+          const tab = useTabs.getState().tabs[shortcut.index]
+          if (tab) setActiveTab(tab.id)
+          return
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, { capture: true })
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, { capture: true })
+    }
+  }, [])
+}
+
+/** Dialogs and shortcuts shared by the desktop and mobile room layouts. */
+export function RoomOverlays() {
+  const code = useRoom((s) => s.info?.code)
+  const shareOpen = useUi((s) => s.shareOpen)
+  const paletteOpen = useUi((s) => s.paletteOpen)
+  // The palette's code loads the first time it opens, then stays mounted.
+  const [paletteLoaded, setPaletteLoaded] = useState(false)
+  if (paletteOpen && !paletteLoaded) setPaletteLoaded(true)
+  useGlobalShortcuts()
+
+  useEffect(
+    () => () => {
+      setShareOpen(false)
+      setPaletteOpen(false)
+    },
+    [],
+  )
+
+  return (
+    <>
+      {code !== undefined && (
+        <ShareDialog code={code} open={shareOpen} onOpenChange={setShareOpen} />
+      )}
+      {paletteLoaded && (
+        <Suspense fallback={null}>
+          <CommandPalette />
+        </Suspense>
+      )}
+    </>
+  )
+}

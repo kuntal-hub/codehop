@@ -1,48 +1,13 @@
-import { devices, expect, test, type Page } from '@playwright/test'
-import { joinByLink, newPage, twoPeople } from './helpers'
-
-/** Text of whichever editor is showing (Monaco renders non-breaking spaces). */
-async function editorText(page: Page): Promise<string> {
-  const pane = page.getByTestId('editor-pane')
-  const monaco = pane.locator('.view-lines')
-  const text =
-    (await monaco.count()) > 0
-      ? await monaco.innerText()
-      : // Drop y-codemirror's remote cursor widgets (name labels) before reading.
-        await pane.locator('.cm-content').evaluate((el) => {
-          const copy = el.cloneNode(true) as HTMLElement
-          copy.querySelectorAll('.cm-ySelectionCaret').forEach((w) => {
-            w.remove()
-          })
-          return [...copy.querySelectorAll('.cm-line')].map((l) => l.textContent).join('\n')
-        })
-  return text
-    .replace(/\u00a0/g, ' ')
-    .replace(/\u2060/g, '')
-    .trimEnd()
-}
-
-async function waitForEditor(page: Page): Promise<void> {
-  await expect(page.getByTestId('editor-pane')).toBeVisible()
-  await expect(page.getByTestId('editor-loading')).toHaveCount(0)
-  await expect(
-    page.locator('[data-testid=monaco-editor], [data-testid=codemirror-editor]'),
-  ).toBeVisible()
-}
-
-async function typeInEditor(page: Page, text: string): Promise<void> {
-  const pane = page.getByTestId('editor-pane')
-  const target = pane.locator('.view-lines, .cm-content').first()
-  await target.click()
-  await page.keyboard.press('ControlOrMeta+End')
-  await page.keyboard.type(text)
-}
-
-async function newTab(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'New tab' }).first().click()
-  await expect(page.getByTestId('editor-tab')).not.toHaveCount(0)
-  await waitForEditor(page)
-}
+import { devices, expect, test } from '@playwright/test'
+import {
+  editorText,
+  joinByLink,
+  newPage,
+  newTab,
+  twoPeople,
+  typeInEditor,
+  waitForEditor,
+} from './helpers'
 
 test('two people co-edit the same tab live', async ({ browser }) => {
   const { ana, ben } = await twoPeople(browser)

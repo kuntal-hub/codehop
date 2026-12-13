@@ -51,6 +51,15 @@ export const chatTextSchema = z
   .refine((s) => s.trim().length > 0, 'Message is empty')
   .refine((s) => utf8ByteLength(s) <= LIMITS.maxMessageBytes, 'Message is larger than 100 KB')
 
+/** A chat message from an export, as imported into a new room (no author ids). */
+export const importedMessageSchema = z.object({
+  id: ulidSchema,
+  authorName: z.string().trim().min(1).max(LIMITS.maxNameLength),
+  text: chatTextSchema,
+  createdAt: z.number(),
+  editedAt: z.number().optional(),
+})
+
 export const chatMessageSchema = z.object({
   id: ulidSchema,
   /** Public memberId of the author. */
@@ -250,6 +259,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('room:create'),
     settings: roomSettingsSchema.partial().optional(),
+    /** The room is created from an export: its creator may import chat history (§10). */
+    fromImport: z.literal(true).optional(),
   }),
   z.object({
     type: z.literal('room:join'),
@@ -269,6 +280,11 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     code: roomCodeSchema,
     messages: z.array(chatMessageSchema).max(LIMITS.maxMessages),
     tombstones: z.array(ulidSchema).max(MAX_TOMBSTONES),
+  }),
+  z.object({
+    /** Host only, right after creating a room from an export: its chat history, in batches. */
+    type: z.literal('room:import:chat'),
+    messages: z.array(importedMessageSchema).max(LIMITS.maxMessages),
   }),
   z.object({ type: z.literal('room:leave') }),
   z.object({ type: z.literal('heartbeat') }),
@@ -395,6 +411,7 @@ export type HostMemberView = z.infer<typeof hostMemberViewSchema>
 export type RoomView = z.infer<typeof roomViewSchema>
 export type ErrorCode = z.infer<typeof errorCodeSchema>
 export type ChatMessage = z.infer<typeof chatMessageSchema>
+export type ImportedMessage = z.infer<typeof importedMessageSchema>
 export type TabMeta = z.infer<typeof tabMetaSchema>
 export type JoinRequestView = z.infer<typeof joinRequestViewSchema>
 export type HostChangeView = z.infer<typeof hostChangeViewSchema>

@@ -1,4 +1,11 @@
-import { displayNameSchema, type RoomSettings, type ServerMessage } from '@codeshare/shared'
+import {
+  displayNameSchema,
+  importedMessageSchema,
+  type ImportedMessage,
+  type RoomExport,
+  type RoomSettings,
+  type ServerMessage,
+} from '@codeshare/shared'
 import { toast } from 'sonner'
 import { useChat } from '@/store/chat'
 import { inRestoreWindow, useConnection } from '@/store/connection'
@@ -16,15 +23,17 @@ import {
   resetChatState,
 } from './chat/chatActions'
 import { HEALTH_URL } from './config'
+import { canExportNow, collectExport } from './export/exportRoom'
 import { control } from './connection'
 import { clearRoomSession, loadRoomSession, saveRoomSession } from './identity'
 import { startLifecycle } from './lifecycle'
-import { buildSnapshot, chatBatches } from './restore'
+import { batchBySize, buildSnapshot, chatBatches } from './restore'
 import {
   onNameChanged,
   onTabClosed,
   onTabCreated,
   onTabsJoined,
+  importTab,
   onTabUpdated,
   resetTabs,
 } from './tabs/tabActions'
@@ -41,6 +50,8 @@ let started = false
 /** A `room:restore` for this room is in flight (sent again if the socket drops meanwhile). */
 let restoringCode: string | null = null
 let retryTimer: ReturnType<typeof setTimeout> | null = null
+/** An export to load into the room being created (§10). */
+let pendingImport: { data: RoomExport; includeChat: boolean } | null = null
 
 export function startSession(): void {
   if (started) return
@@ -64,11 +75,36 @@ export function startSession(): void {
 // Actions
 // ---------------------------------------------------------------------------
 
-export function createRoom(settings: Partial<RoomSettings>): void {
+export function createRoom(
+  settings: Partial<RoomSettings>,
+  fromImport?: { data: RoomExport; includeChat: boolean },
+): void {
   resetFlow()
+  pendingImport = fromImport ?? null
   setJoinRequests([])
   useRoom.setState({ ...EMPTY_ROOM, intent: { kind: 'create', settings } })
   runIntent()
+}
+
+/** Fills a room just created from an export with its tabs and, optionally, its chat. */
+function runImport(job: { data: RoomExport; includeChat: boolean }): void {
+  for (const tab of job.data.tabs) importTab(tab.title, tab.language, tab.content)
+  if (!job.includeChat) return
+  const messages: ImportedMessage[] = []
+  for (const m of job.data.messages) {
+    if (m.system === true) continue
+    const parsed = importedMessageSchema.safeParse({
+      id: m.id,
+      authorName: m.authorName.trim() || 'Someone',
+      text: m.text,
+      createdAt: m.createdAt,
+      ...(m.editedAt !== undefined ? { editedAt: m.editedAt } : {}),
+    })
+    if (parsed.success) messages.push(parsed.data)
+  }
+  for (const batch of batchBySize(messages)) {
+    control.send({ type: 'room:import:chat', messages: batch })
+  }
 }
 
 export function joinRoom(code: string): void {
@@ -104,12 +140,13 @@ function exitRoom(error: RoomError | null, opts: { keepSession?: boolean } = {})
 
 function resetFlow(): void {
   restoringCode = null
+  pendingImport = null
   if (retryTimer) clearTimeout(retryTimer)
   retryTimer = null
 }
 
 export function clearRoomError(): void {
-  useRoom.setState({ error: null })
+  useRoom.setState({ error: null, endedExport: null })
 }
 
 export function renameMe(name: string): void {
@@ -135,7 +172,11 @@ function runIntent(): void {
   const { intent } = useRoom.getState()
   if (!intent || !control.isReady) return
   if (intent.kind === 'create') {
-    control.send({ type: 'room:create', settings: intent.settings })
+    control.send({
+      type: 'room:create',
+      settings: intent.settings,
+      ...(pendingImport ? { fromImport: true as const } : {}),
+    })
   } else {
     const saved = loadRoomSession(intent.code)
     control.send({
@@ -220,6 +261,7 @@ function handleMessage(msg: ServerMessage): void {
     case 'room:joined': {
       const { state } = msg
       const restoring = restoringCode === state.code
+      const importJob = pendingImport
       resetFlow()
       const previous = loadRoomSession(state.code)
       const hostSecret =
@@ -241,6 +283,7 @@ function handleMessage(msg: ServerMessage): void {
       onRoomJoined(state, restoring)
       onTabsJoined(state)
       if (restoring) sendRestoredChat(state.code)
+      if (importJob) runImport(importJob)
       return
     }
 
@@ -362,8 +405,12 @@ function handleMessage(msg: ServerMessage): void {
     case 'removed':
       exitRoom({ code: 'blocked', message: 'The host removed you from this room.' })
       return
-    case 'room:ended':
+    case 'room:ended': {
+      // Keep a copy for the ended screen's export, if this user may export (§6).
+      const kept = canExportNow() ? collectExport() : null
       exitRoom({ code: 'ended', message: 'The host ended this room.' })
+      useRoom.setState({ endedExport: kept })
       return
+    }
   }
 }

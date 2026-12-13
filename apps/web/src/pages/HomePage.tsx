@@ -1,5 +1,13 @@
-import { extractRoomCode, LIMITS, type JoinMode, type RoomSettings } from '@codeshare/shared'
-import { useEffect, useState } from 'react'
+import {
+  extractRoomCode,
+  LIMITS,
+  parseRoomExport,
+  type JoinMode,
+  type RoomExport,
+  type RoomSettings,
+} from '@codeshare/shared'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { useNavigate } from 'react-router'
 import { Codicon } from '@/components/Codicon'
 import { NameField } from '@/components/NameField'
@@ -8,11 +16,18 @@ import { StatusBar } from '@/components/shell/StatusBar'
 import { WakeBanner } from '@/components/WakeBanner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Tooltip } from '@/components/ui/tooltip'
 import { createRoom, ensureName, joinRoom, leaveRoom } from '@/lib/session'
 import { useConnection } from '@/store/connection'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
+
+// Loaded on first use, to keep the home page's first download small.
+const ScanDialog = lazy(() =>
+  import('@/components/share/ScanDialog').then((m) => ({ default: m.ScanDialog })),
+)
+const ImportDialog = lazy(() =>
+  import('@/components/home/ImportDialog').then((m) => ({ default: m.ImportDialog })),
+)
 
 export function HomePage() {
   const navigate = useNavigate()
@@ -25,6 +40,9 @@ export function HomePage() {
   const [joinMode, setJoinMode] = useState<JoinMode>('auto')
   const [exportMode, setExportMode] = useState<'all' | 'none'>('all')
   const [nameError, setNameError] = useState(false)
+  const [scanning, setScanning] = useState(false)
+  const [importing, setImporting] = useState<RoomExport | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
 
   const connected = useConnection((s) => s.status === 'connected')
   const info = useRoom((s) => s.info)
@@ -66,6 +84,41 @@ export function HomePage() {
     if (validCode === null || !requireName()) return
     joinRoom(validCode)
     void navigate(`/room/${validCode}`)
+  }
+
+  function onScanned(scanned: string) {
+    setScanning(false)
+    joinRoom(scanned)
+    void navigate(`/room/${scanned}`)
+  }
+
+  async function onFile(file: File) {
+    if (file.size > MAX_IMPORT_BYTES) {
+      toast.error('This file is too large to be a CodeShare export.')
+      return
+    }
+    const parsed = parseRoomExport(await file.text())
+    if (!parsed.ok) {
+      toast.error(parsed.message)
+      return
+    }
+    setImporting(parsed.value)
+  }
+
+  function onImport(includeChat: boolean) {
+    if (!importing || !requireName()) return
+    const { settings } = importing
+    setImporting(null)
+    setCreating(true)
+    createRoom(
+      {
+        maxParticipants: settings.maxParticipants,
+        joinMode: settings.joinMode,
+        // The original allow-list named people from the old room: start it empty (host only).
+        exportPolicy: { mode: settings.exportPolicy.mode, allowed: [] },
+      },
+      { data: importing, includeChat },
+    )
   }
 
   const createError = creating && error ? error.message : null
@@ -174,14 +227,28 @@ export function HomePage() {
                 </div>
               )}
 
-              <Tooltip content="Coming soon">
-                <span className="mt-auto">
-                  <Button variant="secondary" disabled className="w-full">
-                    <Codicon name="json" />
-                    Create from export (.json)
-                  </Button>
-                </span>
-              </Tooltip>
+              <Button
+                variant="secondary"
+                size="touch"
+                className="mt-auto w-full"
+                onClick={() => fileRef.current?.click()}
+                data-testid="import-button"
+              >
+                <Codicon name="json" />
+                Create from export (.json)
+              </Button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                data-testid="import-file"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) void onFile(file)
+                }}
+              />
             </section>
 
             {/* Join */}
@@ -192,14 +259,17 @@ export function HomePage() {
                 <Codicon name="arrow-right" />
                 Join room
               </Button>
-              <Tooltip content="Coming soon">
-                <span>
-                  <Button variant="secondary" disabled className="w-full">
-                    <Codicon name="device-camera" />
-                    Scan QR code
-                  </Button>
-                </span>
-              </Tooltip>
+              <Button
+                variant="secondary"
+                size="touch"
+                className="w-full"
+                onClick={() => {
+                  if (requireName()) setScanning(true)
+                }}
+              >
+                <Codicon name="device-camera" />
+                Scan QR code
+              </Button>
               <p className="text-muted mt-auto text-xs">
                 Got a link? Just open it, or paste it in the box above.
               </p>
@@ -208,6 +278,21 @@ export function HomePage() {
         </div>
       </main>
       <StatusBar />
+      <Suspense fallback={null}>
+        {scanning && <ScanDialog open={scanning} onOpenChange={setScanning} onCode={onScanned} />}
+        {importing && (
+          <ImportDialog
+            data={importing}
+            onOpenChange={(open) => {
+              if (!open) setImporting(null)
+            }}
+            onCreate={onImport}
+          />
+        )}
+      </Suspense>
     </div>
   )
 }
+
+/** A full export is at most ~10 MB of tabs plus ~50 MB of chat. */
+const MAX_IMPORT_BYTES = 64 * 1024 * 1024
