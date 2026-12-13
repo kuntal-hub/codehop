@@ -4,7 +4,13 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
     "types": ["vite/client"],
-    "paths": { "@/*": ["./src/*"] }
+    "paths": {
+      "@/*": ["./src/*"],
+      // Types for y-monaco's old Monaco import path (see the alias in vite.config.ts).
+      "monaco-editor/esm/vs/editor/editor.api.js": [
+        "./node_modules/monaco-editor/esm/vs/editor/editor.api.d.ts"
+      ]
+    }
   },
   "include": ["src"]
 }

@@ -1,4 +1,4 @@
-import type { RoomSettings, ServerMessage } from '@codeshare/shared'
+import type { RoomSettings, ServerMessage, TabLanguage } from '@codeshare/shared'
 
 /** One open /control socket, as seen by the room layer (transport-agnostic). */
 export interface Connection {
@@ -44,7 +44,22 @@ export interface Room {
   readonly messageIndex: Map<string, StoredMessage>
   /** Ids of deleted messages (bounded). */
   readonly tombstones: Set<string>
+  /** Open tabs in creation order (≤ LIMITS.maxTabs). Content lives in Hocuspocus. */
+  readonly tabs: Map<string, StoredTab>
   idleTimer: NodeJS.Timeout | undefined
+}
+
+/** Tab metadata as the server keeps it: the public fields plus the owner's private clientId. */
+export interface StoredTab {
+  readonly id: string
+  title: string
+  language: TabLanguage
+  readonly ownerClientId: string
+  readonly ownerId: string
+  locked: boolean
+  readonly createdAt: number
+  /** Pending auto-unlock after the owner went offline (§8). */
+  releaseTimer: NodeJS.Timeout | undefined
 }
 
 /** A chat message as the server keeps it: the public fields plus the author's private clientId. */

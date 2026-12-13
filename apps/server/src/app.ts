@@ -3,13 +3,16 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { Duplex } from 'node:stream'
 import { PATHS } from '@codeshare/shared'
 import { normalizeOrigin, type ServerConfig } from './config'
+import { createCollabServer, type CollabServer } from './collab/collabServer'
 import { createControlServer } from './control/controlServer'
 import { createLogger, type Logger } from './log'
 import { RoomManager } from './rooms/RoomManager'
+import { TabService } from './rooms/tabs'
 
 export interface App {
   server: Server
   rooms: RoomManager
+  collab: CollabServer
   bootId: string
   logger: Logger
   /** Starts listening; resolves with the bound port. */
@@ -30,7 +33,9 @@ export function createApp(config: ServerConfig): App {
     roomIdleTtlMs: config.roomIdleTtlMs,
     logger,
   })
-  const control = createControlServer({ config, rooms, logger, bootId, startedAt })
+  const collab = createCollabServer({ config, rooms, logger })
+  const tabs = new TabService(rooms, collab, logger, { lockReleaseMs: config.lockReleaseMs })
+  const control = createControlServer({ config, rooms, tabs, logger, bootId, startedAt })
 
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const origin = req.headers.origin
@@ -73,13 +78,19 @@ export function createApp(config: ServerConfig): App {
       })
       return
     }
-    // PATHS.collab (Hocuspocus) arrives in phase 3.
+    if (path === PATHS.collab) {
+      collab.wss.handleUpgrade(req, socket, head, (ws) => {
+        collab.wss.emit('connection', ws, req)
+      })
+      return
+    }
     rejectUpgrade(socket, 404, 'Not Found')
   })
 
   return {
     server,
     rooms,
+    collab,
     bootId,
     logger,
     listen(port = config.port) {
@@ -92,10 +103,11 @@ export function createApp(config: ServerConfig): App {
         })
       })
     },
-    close() {
+    async close() {
       control.close()
       rooms.dispose()
-      return new Promise((resolve) => {
+      await collab.close()
+      await new Promise<void>((resolve) => {
         server.close(() => {
           resolve()
         })

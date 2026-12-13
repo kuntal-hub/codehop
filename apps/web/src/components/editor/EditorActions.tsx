@@ -1,0 +1,158 @@
+import { TAB_LANGUAGES, type TabMeta } from '@codeshare/shared'
+import { Codicon } from '@/components/Codicon'
+import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
+import { Tooltip } from '@/components/ui/tooltip'
+import { sendSelectionToChat } from '@/lib/editor/sendSelection'
+import { copyTab, downloadTab, setAllMyTabsLocked, setTabLocked } from '@/lib/tabs/tabActions'
+import { useRoom } from '@/store/room'
+import { useTabs } from '@/store/tabs'
+import { LanguageMenu } from './LanguageMenu'
+import { useTabContext } from './useTabContext'
+
+function ToolbarButton({
+  icon,
+  label,
+  onClick,
+  ...rest
+}: {
+  icon: string
+  label: string
+  onClick?: () => void
+  'data-testid'?: string
+}) {
+  return (
+    <Tooltip content={label}>
+      <button
+        type="button"
+        aria-label={label}
+        onClick={onClick}
+        className="text-fg hover:bg-list-hover flex size-[26px] items-center justify-center rounded-[5px]"
+        {...rest}
+      >
+        <Codicon name={icon} />
+      </button>
+    </Tooltip>
+  )
+}
+
+/** Actions for the active tab, at the right of the tab strip (like VS Code's editor actions). */
+export function EditorActions({
+  tab,
+  onRename,
+  onClose,
+}: {
+  tab: TabMeta
+  onRename: () => void
+  onClose: () => void
+}) {
+  const ctx = useTabContext(tab)
+  const you = useRoom((s) => s.info?.you)
+  const ownsAny = useTabs((s) => s.tabs.some((t) => t.ownerId === you))
+
+  return (
+    <div className="bg-tabs flex shrink-0 items-center gap-0.5 px-1.5">
+      <LanguageMenu
+        tab={tab}
+        trigger={
+          <button
+            type="button"
+            aria-label="Change language"
+            data-testid="tab-language"
+            className="text-fg hover:bg-list-hover h-[26px] rounded-[5px] px-1.5 text-xs"
+          >
+            {TAB_LANGUAGES[tab.language].label}
+          </button>
+        }
+      />
+      {ctx.canLock && (
+        <ToolbarButton
+          icon="unlock"
+          label="Lock tab (others become read-only)"
+          data-testid="tab-lock"
+          onClick={() => {
+            setTabLocked(tab, true)
+          }}
+        />
+      )}
+      {ctx.canUnlock && (
+        <ToolbarButton
+          icon="lock"
+          label={ctx.isOwner ? 'Unlock tab' : `Force unlock (locked by ${ctx.ownerName})`}
+          data-testid="tab-unlock"
+          onClick={() => {
+            setTabLocked(tab, false)
+          }}
+        />
+      )}
+      <Menu
+        trigger={
+          <button
+            type="button"
+            aria-label="More actions"
+            data-testid="tab-more"
+            className="text-fg hover:bg-list-hover flex size-[26px] items-center justify-center rounded-[5px]"
+          >
+            <Codicon name="ellipsis" />
+          </button>
+        }
+      >
+        <MenuItem icon="edit" disabled={!ctx.canRename} onSelect={onRename}>
+          Rename…
+        </MenuItem>
+        <MenuItem
+          icon="copy"
+          onSelect={() => {
+            copyTab(tab)
+          }}
+        >
+          Copy all
+        </MenuItem>
+        <MenuItem
+          icon="cloud-download"
+          onSelect={() => {
+            downloadTab(tab)
+          }}
+        >
+          Download
+        </MenuItem>
+        <MenuItem
+          icon="comment"
+          onSelect={() => {
+            sendSelectionToChat(tab)
+          }}
+        >
+          Send selection to chat
+        </MenuItem>
+        {ownsAny && (
+          <>
+            <MenuSeparator />
+            <MenuItem
+              icon="lock"
+              onSelect={() => {
+                setAllMyTabsLocked(true)
+              }}
+            >
+              Lock all my tabs
+            </MenuItem>
+            <MenuItem
+              icon="unlock"
+              onSelect={() => {
+                setAllMyTabsLocked(false)
+              }}
+            >
+              Unlock all my tabs
+            </MenuItem>
+          </>
+        )}
+        {ctx.canClose && (
+          <>
+            <MenuSeparator />
+            <MenuItem icon="close" onSelect={onClose}>
+              Close tab…
+            </MenuItem>
+          </>
+        )}
+      </Menu>
+    </div>
+  )
+}

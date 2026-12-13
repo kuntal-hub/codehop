@@ -1,0 +1,234 @@
+import {
+  LIMITS,
+  TAB_LANGUAGES,
+  fileNameForTab,
+  tabLanguageFromFileName,
+  tabLanguageFromHint,
+  type RoomView,
+  type TabLanguage,
+  type TabMeta,
+} from '@codeshare/shared'
+import { monotonicFactory } from 'ulid'
+import { toast } from 'sonner'
+import { useConnection } from '@/store/connection'
+import { usePrefs } from '@/store/prefs'
+import { useRoom } from '@/store/room'
+import { neighbourAfterClose, nextUntitled, uniqueTitle, upsertTab, useTabs } from '@/store/tabs'
+import { copyWithToast } from '../clipboard'
+import type { CollabManager, RejectReason } from '../collab/collab'
+import { control } from '../connection'
+import { loadRoomSession } from '../identity'
+
+const ulid = monotonicFactory()
+/** Tabs this browser asked to create: they become active when the server confirms them. */
+const pendingCreates = new Set<string>()
+
+/*
+ * The collab layer (Yjs + Hocuspocus provider) is only needed inside a room, so it is loaded on
+ * first use to keep the home screen's bundle small.
+ */
+let collab: CollabManager | null = null
+let collabLoading: Promise<CollabManager> | null = null
+
+function loadCollab(): Promise<CollabManager> {
+  collabLoading ??= import('../collab/collab').then((mod) => {
+    mod.collab.onRejected = onRejected
+    collab = mod.collab
+    return mod.collab
+  })
+  return collabLoading
+}
+
+/** Opens or closes tab documents to match the current room and tab list. */
+function syncCollab(): void {
+  void loadCollab().then((c) => {
+    const info = useRoom.getState().info
+    if (!info) return
+    const token = loadRoomSession(info.code)?.sessionToken
+    if (token === undefined) return
+    c.sync(
+      info.code,
+      token,
+      useTabs.getState().tabs.map((t) => t.id),
+      { name: usePrefs.getState().displayName ?? '', memberId: info.you },
+    )
+  })
+}
+
+function memberName(memberId: string): string {
+  const { members, info } = useRoom.getState()
+  if (memberId === info?.you) return 'You'
+  return members.find((m) => m.memberId === memberId)?.name ?? 'Someone'
+}
+
+function onRejected(tabId: string, reason: RejectReason): void {
+  const tab = useTabs.getState().tabs.find((t) => t.id === tabId)
+  const title = tab?.title ?? 'this tab'
+  const why =
+    reason === 'locked'
+      ? `${tab ? memberName(tab.ownerId) : 'The owner'} locked the tab`
+      : `a tab can't be larger than ${String(LIMITS.maxTabBytes / 1024 / 1024)} MB`
+  toast.warning(`Your last edits to ${title} weren't saved: ${why}.`, { id: `rejected-${tabId}` })
+}
+
+// ---------------------------------------------------------------------------
+// Server events
+// ---------------------------------------------------------------------------
+
+export function onTabsJoined(state: RoomView): void {
+  const { activeId } = useTabs.getState()
+  // Tab ids are unique across rooms, so this keeps the active tab only on a rejoin of the same room.
+  const keep = state.tabs.some((t) => t.id === activeId)
+  useTabs.setState({ tabs: state.tabs, activeId: keep ? activeId : (state.tabs[0]?.id ?? null) })
+  syncCollab()
+}
+
+export function onTabCreated(tab: TabMeta): void {
+  useTabs.setState((s) => ({
+    tabs: upsertTab(s.tabs, tab),
+    activeId: pendingCreates.delete(tab.id) || s.activeId === null ? tab.id : s.activeId,
+  }))
+  syncCollab()
+}
+
+export function onTabUpdated(tab: TabMeta): void {
+  useTabs.setState((s) => ({ tabs: upsertTab(s.tabs, tab) }))
+}
+
+export function onTabClosed(id: string): void {
+  useTabs.setState((s) => ({
+    tabs: s.tabs.filter((t) => t.id !== id),
+    activeId: neighbourAfterClose(s.tabs, id, s.activeId),
+  }))
+  syncCollab()
+}
+
+export function resetTabs(): void {
+  pendingCreates.clear()
+  useTabs.setState({ tabs: [], activeId: null })
+  collab?.leave()
+}
+
+export function onNameChanged(name: string): void {
+  collab?.setName(name)
+}
+
+// ---------------------------------------------------------------------------
+// User actions
+// ---------------------------------------------------------------------------
+
+function sendWhenConnected(send: () => void): boolean {
+  if (useConnection.getState().status !== 'connected') {
+    toast.error("You're offline. Try again once you're reconnected.")
+    return false
+  }
+  send()
+  return true
+}
+
+export function canCreateTab(): boolean {
+  return useTabs.getState().tabs.length < LIMITS.maxTabs
+}
+
+export function createTab(
+  opts: { title?: string; language?: TabLanguage; content?: string } = {},
+): void {
+  const { tabs } = useTabs.getState()
+  if (!canCreateTab()) {
+    toast.error(`A room can have at most ${String(LIMITS.maxTabs)} tabs.`)
+    return
+  }
+  const title = opts.title ?? nextUntitled(tabs)
+  const language = opts.language ?? tabLanguageFromFileName(title) ?? 'plaintext'
+  const id = ulid()
+  sendWhenConnected(() => {
+    pendingCreates.add(id)
+    control.send({
+      type: 'tab:create',
+      id,
+      title,
+      language,
+      ...(opts.content !== undefined ? { content: opts.content } : {}),
+    })
+  })
+}
+
+/** "Open as new tab" on a chat message: its first code block, or the whole text. */
+export function openMessageAsTab(text: string, authorName: string): void {
+  const block = /```([^\n`]*)\n([\s\S]*?)\n?```/.exec(text)
+  const hint = block?.[1]?.trim().split(/\s+/)[0]
+  const language = (block ? tabLanguageFromHint(hint) : 'markdown') ?? 'plaintext'
+  const content = block?.[2] ?? text
+  const base = authorName.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'snippet'
+  createTab({
+    title: uniqueTitle(useTabs.getState().tabs, `${base}-snippet`, TAB_LANGUAGES[language].ext),
+    language,
+    content,
+  })
+}
+
+export function setActiveTab(id: string): void {
+  useTabs.setState({ activeId: id })
+}
+
+export function renameTab(tab: TabMeta, title: string): void {
+  const trimmed = title.trim()
+  if (trimmed === '' || trimmed === tab.title) return
+  // Renaming to `x.py` also switches the language, like VS Code does.
+  const inferred = tabLanguageFromFileName(trimmed)
+  sendWhenConnected(() => {
+    control.send({
+      type: 'tab:update-meta',
+      id: tab.id,
+      title: trimmed.slice(0, LIMITS.maxTabTitleLength),
+      ...(inferred && inferred !== tab.language ? { language: inferred } : {}),
+    })
+  })
+}
+
+export function setTabLanguage(tab: TabMeta, language: TabLanguage): void {
+  if (language === tab.language) return
+  sendWhenConnected(() => {
+    control.send({ type: 'tab:update-meta', id: tab.id, language })
+  })
+}
+
+export function closeTab(tab: TabMeta): void {
+  sendWhenConnected(() => {
+    control.send({ type: 'tab:close', id: tab.id })
+  })
+}
+
+export function setTabLocked(tab: TabMeta, locked: boolean): void {
+  sendWhenConnected(() => {
+    control.send({ type: locked ? 'tab:lock' : 'tab:unlock', id: tab.id })
+  })
+}
+
+export function setAllMyTabsLocked(locked: boolean): void {
+  sendWhenConnected(() => {
+    control.send({ type: locked ? 'tab:lock-all' : 'tab:unlock-all' })
+  })
+}
+
+export function tabText(tabId: string): string {
+  return collab?.get(tabId)?.text.toString() ?? ''
+}
+
+export function copyTab(tab: TabMeta): void {
+  void copyWithToast(tabText(tab.id), `Copied ${tab.title}`)
+}
+
+export function downloadTab(tab: TabMeta): void {
+  const blob = new Blob([tabText(tab.id)], { type: 'text/plain;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = fileNameForTab(tab.title, tab.language)
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(() => {
+    URL.revokeObjectURL(url)
+  }, 1000)
+}

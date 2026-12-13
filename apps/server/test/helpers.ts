@@ -177,3 +177,15 @@ export class TestClient {
 export function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms))
 }
+
+let idSeq = 0
+/** A valid, unique ULID-shaped id for tabs and messages. */
+export function testId(): string {
+  let n = idSeq++
+  let tail = ''
+  for (let i = 0; i < 8; i++) {
+    tail = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'.charAt(n % 32) + tail
+    n = Math.floor(n / 32)
+  }
+  return `01JF9ZK3Q4M5N6P7R8${tail}`
+}

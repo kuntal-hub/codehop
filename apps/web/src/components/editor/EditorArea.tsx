@@ -1,0 +1,122 @@
+import type { TabMeta } from '@codeshare/shared'
+import { lazy, Suspense } from 'react'
+import { Codicon } from '@/components/Codicon'
+import { Button } from '@/components/ui/button'
+import { useTabDoc } from '@/lib/collab/useTabDoc'
+import { canCreateTab, createTab, setTabLocked } from '@/lib/tabs/tabActions'
+import { useMediaQuery } from '@/lib/useMediaQuery'
+import { usePrefs } from '@/store/prefs'
+import { useTabs } from '@/store/tabs'
+import { TabStrip } from './TabStrip'
+import { useTabContext } from './useTabContext'
+
+// Monaco doesn't support mobile browsers, so touch devices get CodeMirror (§8). Both are lazy.
+const MonacoEditor = lazy(() => import('./MonacoEditor'))
+const CodeMirrorEditor = lazy(() => import('./CodeMirrorEditor'))
+
+/** Editor group: tab strip plus the active tab's editor. */
+export function EditorArea() {
+  const tabs = useTabs((s) => s.tabs)
+  const activeId = useTabs((s) => s.activeId)
+  const active = tabs.find((t) => t.id === activeId)
+
+  return (
+    <section className="bg-editor flex h-full flex-col" aria-label="Editor">
+      <TabStrip />
+      {active ? <EditorPane key={active.id} tab={active} /> : <EmptyEditor />}
+    </section>
+  )
+}
+
+function EmptyEditor() {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 select-none">
+      <img src="/favicon.svg" alt="" className="size-24 opacity-10 grayscale" />
+      <p className="text-muted text-xs">No open tabs</p>
+      {canCreateTab() && (
+        <Button
+          variant="secondary"
+          onClick={() => {
+            createTab()
+          }}
+        >
+          <Codicon name="add" /> New tab
+        </Button>
+      )}
+    </div>
+  )
+}
+
+function EditorPane({ tab }: { tab: TabMeta }) {
+  const ctx = useTabContext(tab)
+  const { tabDoc, synced } = useTabDoc(tab.id)
+  const theme = usePrefs((s) => s.theme)
+  const touch = useMediaQuery('(pointer: coarse)')
+  const Editor = touch ? CodeMirrorEditor : MonacoEditor
+  const readOnlyMessage = ctx.canEdit ? 'Loading…' : `Read-only: ${ctx.ownerName} locked this tab.`
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {ctx.locked && <LockBanner tab={tab} />}
+      <div className="relative min-h-0 flex-1" data-testid="editor-pane">
+        {tabDoc && (
+          <Suspense fallback={<EditorLoading />}>
+            <Editor
+              key={tabDoc.instance}
+              tabDoc={tabDoc}
+              language={tab.language}
+              readOnly={!ctx.canEdit || !synced}
+              readOnlyMessage={readOnlyMessage}
+              theme={theme}
+            />
+          </Suspense>
+        )}
+        {!synced && <EditorLoading overlay />}
+      </div>
+    </div>
+  )
+}
+
+function EditorLoading({ overlay = false }: { overlay?: boolean }) {
+  return (
+    <div
+      className={
+        overlay
+          ? 'bg-editor/60 text-muted pointer-events-none absolute inset-x-0 top-0 z-10 px-4 py-2 text-xs'
+          : 'text-muted px-4 py-2 text-xs'
+      }
+      data-testid="editor-loading"
+    >
+      Loading…
+    </div>
+  )
+}
+
+function LockBanner({ tab }: { tab: TabMeta }) {
+  const ctx = useTabContext(tab)
+  return (
+    <div
+      role="status"
+      data-testid="lock-banner"
+      className="bg-widget border-border text-fg flex min-h-8 shrink-0 items-center gap-2 border-b px-3 py-1 text-xs"
+    >
+      <Codicon name="lock" />
+      <span className="flex-1">
+        {ctx.isOwner
+          ? "You locked this tab. Others can read it but can't edit."
+          : `Locked by ${ctx.ownerName}. You can read and copy, but not edit.`}
+      </span>
+      {ctx.canUnlock && (
+        <Button
+          variant="link"
+          className="h-auto text-xs"
+          onClick={() => {
+            setTabLocked(tab, false)
+          }}
+        >
+          {ctx.isOwner ? 'Unlock' : 'Force unlock'}
+        </Button>
+      )}
+    </div>
+  )
+}

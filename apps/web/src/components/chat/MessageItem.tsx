@@ -1,11 +1,13 @@
-import { chatTextSchema } from '@codeshare/shared'
+import { LIMITS, chatTextSchema } from '@codeshare/shared'
 import { memo, useState } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { Tooltip } from '@/components/ui/tooltip'
 import { deleteChat, editChat } from '@/lib/chat/chatActions'
 import { copyWithToast } from '@/lib/clipboard'
+import { openMessageAsTab } from '@/lib/tabs/tabActions'
 import { cn } from '@/lib/utils'
 import type { ChatEntry } from '@/store/chatModel'
+import { useTabs } from '@/store/tabs'
 import { Markdown } from './Markdown'
 
 function formatTime(ts: number): string {
@@ -100,6 +102,7 @@ export const MessageItem = memo(function MessageItem({
   const [confirmDelete, setConfirmDelete] = useState(false)
   const canEdit = isOwn && !message.deleted && !message.pending
   const canDelete = (isOwn || canModerate) && !message.deleted
+  const canOpenAsTab = useTabs((s) => s.tabs.length < LIMITS.maxTabs)
 
   function onDelete() {
     if (!confirmDelete) {
@@ -172,6 +175,15 @@ export const MessageItem = memo(function MessageItem({
               void copyWithToast(message.text, 'Message copied')
             }}
           />
+          {canOpenAsTab && (
+            <ActionButton
+              icon="go-to-file"
+              label="Open as new tab"
+              onClick={() => {
+                openMessageAsTab(message.text, message.authorName)
+              }}
+            />
+          )}
           {canEdit && (
             <ActionButton
               icon="edit"

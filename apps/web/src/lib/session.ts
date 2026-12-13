@@ -15,6 +15,14 @@ import {
 import { HEALTH_URL } from './config'
 import { control } from './connection'
 import { clearRoomSession, loadRoomSession, saveRoomSession } from './identity'
+import {
+  onNameChanged,
+  onTabClosed,
+  onTabCreated,
+  onTabsJoined,
+  onTabUpdated,
+  resetTabs,
+} from './tabs/tabActions'
 
 /*
  * Wires the control connection to the stores. UI code calls the exported actions; they record an
@@ -59,6 +67,7 @@ export function leaveRoom(): void {
   if (code !== undefined) clearRoomSession(code)
   useRoom.setState({ intent: null, info: null, members: [], error: null })
   resetChatState()
+  resetTabs()
 }
 
 export function clearRoomError(): void {
@@ -68,6 +77,7 @@ export function clearRoomError(): void {
 export function renameMe(name: string): void {
   usePrefs.getState().setDisplayName(name)
   control.send({ type: 'me:rename', name: name.trim() })
+  onNameChanged(name.trim())
 }
 
 /**
@@ -124,6 +134,7 @@ function handleMessage(msg: ServerMessage): void {
         error: null,
       })
       onRoomJoined(state)
+      onTabsJoined(state)
       return
     }
 
@@ -164,6 +175,15 @@ function handleMessage(msg: ServerMessage): void {
       return
     case 'chat:typing':
       onTyping(msg.memberId)
+      return
+    case 'tab:created':
+      onTabCreated(msg.tab)
+      return
+    case 'tab:updated':
+      onTabUpdated(msg.tab)
+      return
+    case 'tab:closed':
+      onTabClosed(msg.id)
       return
   }
 }

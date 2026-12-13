@@ -1,0 +1,83 @@
+import { Compartment, EditorState } from '@codemirror/state'
+import { EditorView, keymap } from '@codemirror/view'
+import { basicSetup } from 'codemirror'
+import { useEffect, useRef } from 'react'
+import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
+import * as Y from 'yjs'
+import { setActiveEditor } from '@/lib/editor/activeEditor'
+import { loadLanguage, vscodeTheme } from '@/lib/editor/codemirror'
+import type { EditorProps } from './editorProps'
+
+/** CodeMirror 6 for touch devices, bound to the same Y.Text as Monaco. */
+export default function CodeMirrorEditor({ tabDoc, language, readOnly, theme }: EditorProps) {
+  const host = useRef<HTMLDivElement>(null)
+  const viewRef = useRef<EditorView | null>(null)
+  const compartments = useRef({ language: new Compartment(), readOnly: new Compartment() })
+
+  useEffect(() => {
+    const el = host.current
+    if (!el) return
+    const { language: languageSlot, readOnly: readOnlySlot } = compartments.current
+    const undoManager = new Y.UndoManager(tabDoc.text)
+    const view = new EditorView({
+      parent: el,
+      state: EditorState.create({
+        doc: tabDoc.text.toString(),
+        extensions: [
+          keymap.of(yUndoManagerKeymap),
+          basicSetup,
+          vscodeTheme,
+          EditorView.lineWrapping,
+          languageSlot.of([]),
+          readOnlySlot.of(EditorState.readOnly.of(true)),
+          yCollab(tabDoc.text, tabDoc.awareness, { undoManager }),
+        ],
+      }),
+    })
+    viewRef.current = view
+    setActiveEditor({
+      getSelectedText: () => {
+        const { from, to } = view.state.selection.main
+        return view.state.sliceDoc(from, to)
+      },
+      focus: () => {
+        view.focus()
+      },
+    })
+    return () => {
+      setActiveEditor(null)
+      view.destroy()
+      undoManager.destroy()
+      viewRef.current = null
+    }
+  }, [tabDoc])
+
+  useEffect(() => {
+    let cancelled = false
+    void loadLanguage(language).then((ext) => {
+      if (cancelled) return
+      viewRef.current?.dispatch({ effects: compartments.current.language.reconfigure(ext) })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [tabDoc, language])
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: compartments.current.readOnly.reconfigure([
+        EditorState.readOnly.of(readOnly),
+        EditorView.editable.of(!readOnly),
+      ]),
+    })
+  }, [tabDoc, readOnly])
+
+  return (
+    <div
+      ref={host}
+      className="absolute inset-0"
+      data-testid="codemirror-editor"
+      data-theme={theme}
+    />
+  )
+}

@@ -245,3 +245,69 @@
     text-decoration: var(--shiki-dark-text-decoration);
   }
 }
+
+/* ---------------------------------------------------------------------------------------------
+ * Editors. Token colours follow VS Code's Light+ / Dark+ (used by CodeMirror on touch devices;
+ * Monaco uses its built-in vs / vs-dark themes, which are the same palettes).
+ * ------------------------------------------------------------------------------------------- */
+:root {
+  --syn-keyword: #0000ff;
+  --syn-control: #af00db;
+  --syn-string: #a31515;
+  --syn-number: #098658;
+  --syn-comment: #008000;
+  --syn-type: #267f99;
+  --syn-function: #795e26;
+  --syn-variable: #001080;
+  --syn-constant: #0070c1;
+  --syn-tag: #800000;
+  --syn-regexp: #811f3f;
+  --syn-line-number: #237893;
+  --syn-active-line: rgb(0 0 0 / 0.04);
+  --syn-selection: #add6ff;
+}
+
+.dark {
+  --syn-keyword: #569cd6;
+  --syn-control: #c586c0;
+  --syn-string: #ce9178;
+  --syn-number: #b5cea8;
+  --syn-comment: #6a9955;
+  --syn-type: #4ec9b0;
+  --syn-function: #dcdcaa;
+  --syn-variable: #9cdcfe;
+  --syn-constant: #4fc1ff;
+  --syn-tag: #569cd6;
+  --syn-regexp: #d16969;
+  --syn-line-number: #858585;
+  --syn-active-line: rgb(255 255 255 / 0.04);
+  --syn-selection: #264f78;
+}
+
+/* Remote cursors in Monaco (y-monaco). Per-person colours and names are added at runtime. */
+.yRemoteSelectionHead {
+  position: absolute;
+  height: 100%;
+  border-left: 2px solid;
+  box-sizing: border-box;
+}
+
+.yRemoteSelectionHead::after {
+  position: absolute;
+  top: -1.4em;
+  left: -2px;
+  z-index: 10;
+  padding: 0 4px;
+  border-radius: 3px 3px 3px 0;
+  color: #fff;
+  font: 600 10px/1.5 var(--font-sans);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}

@@ -1,5 +1,17 @@
-import type { ChatMessage, HostMemberView, MemberView, RoomView } from '@codeshare/shared'
-import { isOnline, type Member, type Room, type StoredMessage } from './types'
+import type { ChatMessage, HostMemberView, MemberView, RoomView, TabMeta } from '@codeshare/shared'
+import { isOnline, type Member, type Room, type StoredMessage, type StoredTab } from './types'
+
+/** Public view of a tab (never includes the owner's clientId). */
+export function toTabView(t: StoredTab): TabMeta {
+  return {
+    id: t.id,
+    title: t.title,
+    language: t.language,
+    ownerId: t.ownerId,
+    createdAt: t.createdAt,
+    ...(t.locked ? { lockedBy: t.ownerId } : {}),
+  }
+}
 
 /** Public view of a chat message (never includes the author's clientId). */
 export function toChatView(m: StoredMessage): ChatMessage {
@@ -65,6 +77,7 @@ export function toRoomView(room: Room, viewer: Member): RoomView {
     you: viewer.memberId,
     messages: room.messages.map(toChatView),
     tombstones: [...room.tombstones],
+    tabs: [...room.tabs.values()].map(toTabView),
   }
   return isHost(room, viewer)
     ? { ...base, viewerRole: 'host', members: members.map((m) => toHostMemberView(room, m)) }

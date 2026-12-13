@@ -9,6 +9,7 @@ export const LIMITS = {
   maxMessageBytes: 100 * 1024,
   maxTabBytes: 1024 * 1024,
   maxTabs: 10,
+  maxTabTitleLength: 80,
   minParticipants: 2,
   maxParticipants: 20,
   maxMessages: 500,

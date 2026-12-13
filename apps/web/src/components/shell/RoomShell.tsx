@@ -3,7 +3,7 @@ import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-re
 import { layoutStorage } from '@/lib/storage'
 import { ActivityBar, type SideView } from './ActivityBar'
 import { ChatPanel } from '@/components/chat/ChatPanel'
-import { EditorArea } from './EditorArea'
+import { EditorArea } from '@/components/editor/EditorArea'
 import { RoomStatusBar } from './RoomStatusBar'
 import { SideBar } from './SideBar'
 

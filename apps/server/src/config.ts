@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { LOCK_RELEASE_DELAY_MS } from '@codeshare/shared'
 
 const DEV_ORIGINS = 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173'
 
@@ -34,6 +35,8 @@ export interface ServerConfig {
   /** Interval for WebSocket ping/pong liveness checks. */
   pingIntervalMs: number
   maxPayloadBytes: number
+  /** Auto-unlock delay after a tab owner disconnects (§8). */
+  lockReleaseMs: number
   rateLimits: {
     /** Room creations per IP (§5). */
     roomCreates: RateLimitConfig
@@ -58,6 +61,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     logLevel: parsed.LOG_LEVEL,
     pingIntervalMs: 30_000,
     maxPayloadBytes: 512 * 1024,
+    lockReleaseMs: LOCK_RELEASE_DELAY_MS,
     rateLimits: {
       roomCreates: { limit: parsed.ROOM_CREATE_LIMIT_PER_MIN, windowMs: 60_000 },
       failedJoins: { limit: 10, windowMs: 60_000 },

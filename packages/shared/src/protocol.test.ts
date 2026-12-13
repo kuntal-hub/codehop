@@ -104,6 +104,7 @@ describe('views', () => {
       you: memberId,
       messages: [],
       tombstones: [],
+      tabs: [],
     }
     expect(
       roomViewSchema.safeParse({ ...base, viewerRole: 'member', members: [member] }).success,

@@ -10,6 +10,7 @@ function serverUrl(): string {
 export const SERVER_URL = serverUrl()
 export const HEALTH_URL = `${SERVER_URL}${PATHS.health}`
 export const CONTROL_URL = `${SERVER_URL.replace(/^http/, 'ws')}${PATHS.control}`
+export const COLLAB_URL = `${SERVER_URL.replace(/^http/, 'ws')}${PATHS.collab}`
 
 /** Public link for a room, e.g. https://codeshare.example/r/K7Q4MX */
 export function roomLink(code: string): string {

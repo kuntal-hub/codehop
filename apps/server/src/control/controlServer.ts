@@ -8,6 +8,7 @@ import type { Logger } from '../log'
 import { RateLimiter } from '../rateLimit'
 import type { Result, RoomManager } from '../rooms/RoomManager'
 import { ChatService } from '../rooms/chat'
+import type { TabService } from '../rooms/tabs'
 import type { Connection } from '../rooms/types'
 
 /** WebSocket close code for policy violations (RFC 6455). */
@@ -16,6 +17,7 @@ const CLOSE_POLICY = 1008
 export interface ControlServerDeps {
   config: ServerConfig
   rooms: RoomManager
+  tabs: TabService
   logger: Logger
   bootId: string
   startedAt: number
@@ -27,7 +29,7 @@ export interface ControlServer {
 }
 
 export function createControlServer(deps: ControlServerDeps): ControlServer {
-  const { config, rooms, logger } = deps
+  const { config, rooms, tabs, logger } = deps
   const wss = new WebSocketServer({ noServer: true, maxPayload: config.maxPayloadBytes })
   const chat = new ChatService(rooms, logger)
 
@@ -190,6 +192,27 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
         return
       case 'chat:typing':
         chat.typing(conn)
+        return
+      case 'tab:create':
+        reply(conn, msg.type, tabs.create(conn, msg))
+        return
+      case 'tab:update-meta':
+        reply(conn, msg.type, tabs.updateMeta(conn, msg))
+        return
+      case 'tab:close':
+        reply(conn, msg.type, tabs.close(conn, msg.id))
+        return
+      case 'tab:lock':
+        reply(conn, msg.type, tabs.lock(conn, msg.id))
+        return
+      case 'tab:unlock':
+        reply(conn, msg.type, tabs.unlock(conn, msg.id))
+        return
+      case 'tab:lock-all':
+        reply(conn, msg.type, tabs.setAllMine(conn, true))
+        return
+      case 'tab:unlock-all':
+        reply(conn, msg.type, tabs.setAllMine(conn, false))
         return
     }
   }

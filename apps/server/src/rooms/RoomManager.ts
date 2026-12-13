@@ -14,6 +14,18 @@ export type Result = { ok: true } | { ok: false; code: ErrorCode; message: strin
 
 const RECENTLY_DELETED_MS = 60 * 60_000
 
+/** Lifecycle hooks other services (tabs, collab) subscribe to. */
+export interface RoomEvents {
+  /** A member's first connection arrived (joined, or came back). */
+  memberOnline: Set<(room: Room, member: Member) => void>
+  /** A member's last connection closed; they may still come back. */
+  memberOffline: Set<(room: Room, member: Member) => void>
+  /** A member left the room for good. */
+  memberRemoved: Set<(room: Room, member: Member) => void>
+  /** The room is gone (deleted or idle). */
+  roomDestroyed: Set<(room: Room) => void>
+}
+
 export interface RoomManagerOptions {
   maxRooms: number
   roomIdleTtlMs: number
@@ -27,6 +39,12 @@ export class RoomManager {
   /** code → deletion time. Stops stale clients from resurrecting a room via restore. */
   private readonly recentlyDeleted = new Map<string, number>()
   private readonly now: () => number
+  readonly events: RoomEvents = {
+    memberOnline: new Set(),
+    memberOffline: new Set(),
+    memberRemoved: new Set(),
+    roomDestroyed: new Set(),
+  }
 
   constructor(private readonly opts: RoomManagerOptions) {
     this.now = opts.now ?? Date.now
@@ -87,6 +105,7 @@ export class RoomManager {
       messages: [],
       messageIndex: new Map(),
       tombstones: new Set(),
+      tabs: new Map(),
       idleTimer: undefined,
     }
     this.rooms.set(code, room)
@@ -151,6 +170,7 @@ export class RoomManager {
     if (!isOnline(member)) {
       member.lastSeen = this.now()
       this.broadcastMemberUpdate(room, member)
+      for (const fn of this.events.memberOffline) fn(room, member)
     }
     this.scheduleIdleIfEmpty(room)
   }
@@ -175,12 +195,16 @@ export class RoomManager {
     }
     this.rooms.delete(code)
     this.recentlyDeleted.set(code, this.now())
+    for (const fn of this.events.roomDestroyed) fn(room)
     this.opts.logger.event('room.destroyed', { reason, rooms: this.rooms.size })
   }
 
   /** Clears all timers (server shutdown / tests). */
   dispose(): void {
-    for (const room of this.rooms.values()) if (room.idleTimer) clearTimeout(room.idleTimer)
+    for (const room of this.rooms.values()) {
+      if (room.idleTimer) clearTimeout(room.idleTimer)
+      for (const fn of this.events.roomDestroyed) fn(room)
+    }
     this.rooms.clear()
   }
 
@@ -239,6 +263,7 @@ export class RoomManager {
     } else {
       this.broadcastMemberUpdate(room, member, conn)
     }
+    if (!wasOnline) for (const fn of this.events.memberOnline) fn(room, member)
     this.opts.logger.event('room.joined', { members: room.members.size, multiTab: wasOnline })
   }
 
@@ -252,6 +277,7 @@ export class RoomManager {
     if (isOnline(member)) return // other tabs of the same device are still here
 
     member.lastSeen = this.now()
+    for (const fn of this.events.memberOffline) fn(room, member)
     if (isHost(room, member)) {
       // Phase 4 handles host hand-over; for now the host stays listed as offline.
       this.broadcastMemberUpdate(room, member)
@@ -261,6 +287,7 @@ export class RoomManager {
         if (clientId === member.clientId) room.sessions.delete(token)
       }
       this.broadcast(room, () => ({ type: 'member:left', memberId: member.memberId }))
+      for (const fn of this.events.memberRemoved) fn(room, member)
     }
     this.scheduleIdleIfEmpty(room)
   }
