@@ -1,0 +1,182 @@
+@import 'tailwindcss';
+@import '@vscode/codicons/dist/codicon.css';
+@import '@fontsource-variable/jetbrains-mono';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Palettes based on VS Code's Light+ and Dark+ themes. Components use the semantic Tailwind colours
+ * defined in @theme below (bg-editor, text-fg, …), never raw hex values.
+ */
+:root {
+  --vsc-editor-bg: #ffffff;
+  --vsc-editor-fg: #000000;
+  --vsc-fg: #616161;
+  --vsc-fg-strong: #333333;
+  --vsc-muted-fg: #717171;
+  --vsc-border: #e5e5e5;
+  --vsc-activity-bg: #2c2c2c;
+  --vsc-activity-fg: #ffffff;
+  --vsc-activity-inactive-fg: rgb(255 255 255 / 0.4);
+  --vsc-sidebar-bg: #f3f3f3;
+  --vsc-sidebar-title-fg: #6f6f6f;
+  --vsc-tabs-bg: #f3f3f3;
+  --vsc-tab-bg: #ececec;
+  --vsc-tab-active-bg: #ffffff;
+  --vsc-tab-fg: rgb(51 51 51 / 0.7);
+  --vsc-tab-active-fg: #333333;
+  --vsc-status-bg: #007acc;
+  --vsc-status-fg: #ffffff;
+  --vsc-status-hover: rgb(255 255 255 / 0.12);
+  --vsc-input-bg: #ffffff;
+  --vsc-input-fg: #616161;
+  --vsc-input-border: #cecece;
+  --vsc-input-placeholder: #767676;
+  --vsc-button-bg: #007acc;
+  --vsc-button-fg: #ffffff;
+  --vsc-button-hover: #0062a3;
+  --vsc-button2-bg: #5f6a79;
+  --vsc-button2-fg: #ffffff;
+  --vsc-button2-hover: #4c5561;
+  --vsc-focus: #0090f1;
+  --vsc-list-hover: #e8e8e8;
+  --vsc-list-active: #e4e6f1;
+  --vsc-link: #006ab1;
+  --vsc-error: #a1260d;
+  --vsc-warning: #bf8803;
+  --vsc-success: #388a34;
+  --vsc-widget-bg: #f3f3f3;
+  --vsc-widget-border: #c8c8c8;
+  --vsc-badge-bg: #c4c4c4;
+  --vsc-badge-fg: #333333;
+  --vsc-scrollbar: rgb(100 100 100 / 0.4);
+}
+
+.dark {
+  --vsc-editor-bg: #1e1e1e;
+  --vsc-editor-fg: #d4d4d4;
+  --vsc-fg: #cccccc;
+  --vsc-fg-strong: #e7e7e7;
+  --vsc-muted-fg: #9d9d9d;
+  --vsc-border: #2b2b2b;
+  --vsc-activity-bg: #333333;
+  --vsc-activity-fg: #ffffff;
+  --vsc-activity-inactive-fg: rgb(255 255 255 / 0.4);
+  --vsc-sidebar-bg: #252526;
+  --vsc-sidebar-title-fg: #bbbbbb;
+  --vsc-tabs-bg: #252526;
+  --vsc-tab-bg: #2d2d2d;
+  --vsc-tab-active-bg: #1e1e1e;
+  --vsc-tab-fg: rgb(255 255 255 / 0.5);
+  --vsc-tab-active-fg: #ffffff;
+  --vsc-status-bg: #007acc;
+  --vsc-status-fg: #ffffff;
+  --vsc-status-hover: rgb(255 255 255 / 0.12);
+  --vsc-input-bg: #3c3c3c;
+  --vsc-input-fg: #cccccc;
+  --vsc-input-border: #3c3c3c;
+  --vsc-input-placeholder: #a6a6a6;
+  --vsc-button-bg: #0e639c;
+  --vsc-button-fg: #ffffff;
+  --vsc-button-hover: #1177bb;
+  --vsc-button2-bg: #3a3d41;
+  --vsc-button2-fg: #ffffff;
+  --vsc-button2-hover: #45494e;
+  --vsc-focus: #007fd4;
+  --vsc-list-hover: #2a2d2e;
+  --vsc-list-active: #37373d;
+  --vsc-link: #3794ff;
+  --vsc-error: #f48771;
+  --vsc-warning: #cca700;
+  --vsc-success: #89d185;
+  --vsc-widget-bg: #252526;
+  --vsc-widget-border: #454545;
+  --vsc-badge-bg: #4d4d4d;
+  --vsc-badge-fg: #ffffff;
+  --vsc-scrollbar: rgb(121 121 121 / 0.4);
+}
+
+@theme inline {
+  --color-editor: var(--vsc-editor-bg);
+  --color-editor-fg: var(--vsc-editor-fg);
+  --color-fg: var(--vsc-fg);
+  --color-fg-strong: var(--vsc-fg-strong);
+  --color-muted: var(--vsc-muted-fg);
+  --color-border: var(--vsc-border);
+  --color-activity: var(--vsc-activity-bg);
+  --color-activity-fg: var(--vsc-activity-fg);
+  --color-activity-inactive: var(--vsc-activity-inactive-fg);
+  --color-sidebar: var(--vsc-sidebar-bg);
+  --color-sidebar-title: var(--vsc-sidebar-title-fg);
+  --color-tabs: var(--vsc-tabs-bg);
+  --color-tab: var(--vsc-tab-bg);
+  --color-tab-active: var(--vsc-tab-active-bg);
+  --color-tab-fg: var(--vsc-tab-fg);
+  --color-tab-active-fg: var(--vsc-tab-active-fg);
+  --color-status: var(--vsc-status-bg);
+  --color-status-fg: var(--vsc-status-fg);
+  --color-status-hover: var(--vsc-status-hover);
+  --color-input: var(--vsc-input-bg);
+  --color-input-fg: var(--vsc-input-fg);
+  --color-input-border: var(--vsc-input-border);
+  --color-placeholder: var(--vsc-input-placeholder);
+  --color-button: var(--vsc-button-bg);
+  --color-button-fg: var(--vsc-button-fg);
+  --color-button-hover: var(--vsc-button-hover);
+  --color-button2: var(--vsc-button2-bg);
+  --color-button2-fg: var(--vsc-button2-fg);
+  --color-button2-hover: var(--vsc-button2-hover);
+  --color-focus: var(--vsc-focus);
+  --color-list-hover: var(--vsc-list-hover);
+  --color-list-active: var(--vsc-list-active);
+  --color-link: var(--vsc-link);
+  --color-error: var(--vsc-error);
+  --color-warning: var(--vsc-warning);
+  --color-success: var(--vsc-success);
+  --color-widget: var(--vsc-widget-bg);
+  --color-widget-border: var(--vsc-widget-border);
+  --color-badge: var(--vsc-badge-bg);
+  --color-badge-fg: var(--vsc-badge-fg);
+
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'Segoe WPC', 'Segoe UI', system-ui, Ubuntu, 'Droid Sans',
+    sans-serif;
+  --font-mono:
+    'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono',
+    monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-editor text-fg font-sans antialiased;
+    font-size: 13px;
+    overscroll-behavior: none;
+  }
+
+  :focus-visible {
+    outline: 1px solid var(--vsc-focus);
+    outline-offset: -1px;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--vsc-focus) 35%, transparent);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--vsc-scrollbar) transparent;
+  }
+}
+
+@layer components {
+  /* VS Code side bar section header: small uppercase label. */
+  .section-title {
+    @apply text-sidebar-title text-[11px] font-semibold tracking-wide uppercase;
+  }
+}

@@ -1,0 +1,51 @@
+/**
+ * Thin, exception-safe wrappers around Web Storage (private modes and disabled storage throw).
+ *
+ * localStorage holds only: clientId, displayName and UI preferences (theme, panel sizes, …).
+ * sessionStorage holds only the current room's sessionToken and hostSecret.
+ */
+const PREFIX = 'cs.'
+
+function safe<T>(fn: () => T, fallback: T): T {
+  try {
+    return fn()
+  } catch {
+    return fallback
+  }
+}
+
+export const local = {
+  get: (key: string): string | null => safe(() => localStorage.getItem(PREFIX + key), null),
+  set: (key: string, value: string): void => {
+    safe(() => {
+      localStorage.setItem(PREFIX + key, value)
+    }, undefined)
+  },
+  remove: (key: string): void => {
+    safe(() => {
+      localStorage.removeItem(PREFIX + key)
+    }, undefined)
+  },
+}
+
+export const session = {
+  get: (key: string): string | null => safe(() => sessionStorage.getItem(PREFIX + key), null),
+  set: (key: string, value: string): void => {
+    safe(() => {
+      sessionStorage.setItem(PREFIX + key, value)
+    }, undefined)
+  },
+  remove: (key: string): void => {
+    safe(() => {
+      sessionStorage.removeItem(PREFIX + key)
+    }, undefined)
+  },
+}
+
+/** Storage adapter for react-resizable-panels (namespaced, exception-safe). */
+export const layoutStorage = {
+  getItem: (key: string): string | null => local.get(`layout.${key}`),
+  setItem: (key: string, value: string): void => {
+    local.set(`layout.${key}`, value)
+  },
+}

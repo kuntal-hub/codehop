@@ -1,0 +1,56 @@
+import type { HostMemberView, MemberView, RoomView } from '@codeshare/shared'
+import { isOnline, type Member, type Room } from './types'
+
+/**
+ * Builds the public view of a member. Fields are copied explicitly (never spread) so that private
+ * fields such as `clientId` and `ip` can't leak by accident.
+ */
+export function toMemberView(room: Room, member: Member): MemberView {
+  return {
+    memberId: member.memberId,
+    name: member.name,
+    deviceLabel: member.deviceLabel,
+    role: member.clientId === room.hostClientId ? 'host' : 'member',
+    joinedAt: member.joinedAt,
+    online: isOnline(member),
+    lastSeen: member.lastSeen,
+  }
+}
+
+/** Host-only view: includes the member's IP. */
+export function toHostMemberView(room: Room, member: Member): HostMemberView {
+  return { ...toMemberView(room, member), ip: member.ip }
+}
+
+/** The member view appropriate for `viewer`: with IPs only if the viewer is the current host. */
+export function memberViewFor(
+  room: Room,
+  member: Member,
+  viewer: Member,
+): MemberView | HostMemberView {
+  return isHost(room, viewer) ? toHostMemberView(room, member) : toMemberView(room, member)
+}
+
+export function isHost(room: Room, member: Member): boolean {
+  return member.clientId === room.hostClientId
+}
+
+export function hostMemberId(room: Room): string {
+  const host = room.members.get(room.hostClientId)
+  // The host is always a member while the room exists; fall back defensively.
+  return host?.memberId ?? '________________'
+}
+
+export function toRoomView(room: Room, viewer: Member): RoomView {
+  const members = [...room.members.values()].sort((a, b) => a.joinedAt - b.joinedAt)
+  const base = {
+    code: room.code,
+    createdAt: room.createdAt,
+    hostMemberId: hostMemberId(room),
+    settings: structuredClone(room.settings),
+    you: viewer.memberId,
+  }
+  return isHost(room, viewer)
+    ? { ...base, viewerRole: 'host', members: members.map((m) => toHostMemberView(room, m)) }
+    : { ...base, viewerRole: 'member', members: members.map((m) => toMemberView(room, m)) }
+}

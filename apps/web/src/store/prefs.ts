@@ -1,0 +1,60 @@
+import { create } from 'zustand'
+import { loadDisplayName, saveDisplayName } from '@/lib/identity'
+import { local } from '@/lib/storage'
+
+export type ThemePref = 'system' | 'light' | 'dark'
+export type Theme = 'light' | 'dark'
+
+const media =
+  typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)') : null
+
+function loadThemePref(): ThemePref {
+  const v = local.get('theme')
+  return v === 'light' || v === 'dark' ? v : 'system'
+}
+
+function resolve(pref: ThemePref): Theme {
+  if (pref !== 'system') return pref
+  return media?.matches === true ? 'dark' : 'light'
+}
+
+interface PrefsState {
+  displayName: string | null
+  themePref: ThemePref
+  theme: Theme
+  setDisplayName: (name: string) => void
+  toggleTheme: () => void
+}
+
+export const usePrefs = create<PrefsState>((set, get) => ({
+  displayName: loadDisplayName(),
+  themePref: loadThemePref(),
+  theme: resolve(loadThemePref()),
+  setDisplayName: (name) => {
+    saveDisplayName(name)
+    set({ displayName: name.trim() })
+  },
+  toggleTheme: () => {
+    const next: Theme = get().theme === 'dark' ? 'light' : 'dark'
+    local.set('theme', next)
+    set({ themePref: next, theme: next })
+  },
+}))
+
+function applyTheme(theme: Theme): void {
+  const root = document.documentElement
+  root.classList.toggle('dark', theme === 'dark')
+  root.style.colorScheme = theme
+}
+
+/** Keeps <html> in sync with the theme and follows the OS while the preference is "system". */
+export function initTheme(): void {
+  applyTheme(usePrefs.getState().theme)
+  usePrefs.subscribe((s, prev) => {
+    if (s.theme !== prev.theme) applyTheme(s.theme)
+  })
+  media?.addEventListener('change', () => {
+    const { themePref } = usePrefs.getState()
+    if (themePref === 'system') usePrefs.setState({ theme: resolve('system') })
+  })
+}

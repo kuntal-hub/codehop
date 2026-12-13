@@ -1,0 +1,77 @@
+import { z } from 'zod'
+
+const DEV_ORIGINS = 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173'
+
+const envSchema = z.object({
+  PORT: z.coerce.number().int().min(0).max(65535).default(8787),
+  ALLOWED_ORIGINS: z.string().default(DEV_ORIGINS),
+  MAX_ROOMS: z.coerce.number().int().min(1).default(200),
+  ROOM_IDLE_TTL_SEC: z.coerce.number().min(0).default(300),
+  RESTORE_WINDOW_SEC: z.coerce.number().min(0).default(600),
+  /**
+   * How many reverse proxies in front of us append to X-Forwarded-For. 0 = use the socket address
+   * (local dev). See `ip.ts`.
+   */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
+  LOG_LEVEL: z.enum(['info', 'silent']).default('info'),
+})
+
+export interface RateLimitConfig {
+  limit: number
+  windowMs: number
+}
+
+export interface ServerConfig {
+  port: number
+  allowedOrigins: string[]
+  maxRooms: number
+  roomIdleTtlMs: number
+  restoreWindowMs: number
+  trustProxyHops: number
+  logLevel: 'info' | 'silent'
+  /** Interval for WebSocket ping/pong liveness checks. */
+  pingIntervalMs: number
+  maxPayloadBytes: number
+  rateLimits: {
+    /** Room creations per IP (§5). */
+    roomCreates: RateLimitConfig
+    /** Failed room-code attempts per IP (§5). */
+    failedJoins: RateLimitConfig
+    /** General per-socket message limit (§13). */
+    socketMessages: RateLimitConfig
+    /** Invalid messages per socket before disconnecting (§13). */
+    invalidMessages: RateLimitConfig
+  }
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
+  const parsed = envSchema.parse(env)
+  return {
+    port: parsed.PORT,
+    allowedOrigins: parseOrigins(parsed.ALLOWED_ORIGINS),
+    maxRooms: parsed.MAX_ROOMS,
+    roomIdleTtlMs: parsed.ROOM_IDLE_TTL_SEC * 1000,
+    restoreWindowMs: parsed.RESTORE_WINDOW_SEC * 1000,
+    trustProxyHops: parsed.TRUST_PROXY_HOPS,
+    logLevel: parsed.LOG_LEVEL,
+    pingIntervalMs: 30_000,
+    maxPayloadBytes: 512 * 1024,
+    rateLimits: {
+      roomCreates: { limit: 5, windowMs: 60_000 },
+      failedJoins: { limit: 10, windowMs: 60_000 },
+      socketMessages: { limit: 30, windowMs: 10_000 },
+      invalidMessages: { limit: 20, windowMs: 60_000 },
+    },
+  }
+}
+
+export function parseOrigins(value: string): string[] {
+  return value
+    .split(',')
+    .map((s) => normalizeOrigin(s))
+    .filter((s) => s !== '')
+}
+
+export function normalizeOrigin(origin: string): string {
+  return origin.trim().replace(/\/+$/, '').toLowerCase()
+}

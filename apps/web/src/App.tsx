@@ -1,0 +1,24 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { Toaster } from 'sonner'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { HomePage } from '@/pages/HomePage'
+import { JoinLinkPage } from '@/pages/JoinLinkPage'
+import { RoomPage } from '@/pages/RoomPage'
+import { usePrefs } from '@/store/prefs'
+
+export function App() {
+  const theme = usePrefs((s) => s.theme)
+  return (
+    <TooltipProvider delayDuration={500}>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/r/:code" element={<JoinLinkPage />} />
+          <Route path="/room/:code" element={<RoomPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+      <Toaster theme={theme} position="bottom-right" offset={32} closeButton />
+    </TooltipProvider>
+  )
+}
