@@ -1,17 +1,61 @@
+import { LIMITS } from '@codeshare/shared'
 import { Codicon } from '@/components/Codicon'
-import { TabIcon } from '@/components/editor/TabStrip'
-import { setActiveTab } from '@/lib/tabs/tabActions'
+import { NewFileInput } from '@/components/editor/NewFileInput'
+import { TabIcon } from '@/components/editor/TabIcon'
+import { Tooltip } from '@/components/ui/tooltip'
+import { setActiveTab, startNewFile } from '@/lib/tabs/tabActions'
 import { cn } from '@/lib/utils'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
 import { onlineCount } from '@/store/roomModel'
 import { MemberRow } from './PeopleView'
 
-function SectionHeader({ children }: { children: React.ReactNode }) {
+function SectionHeader({
+  children,
+  actions,
+}: {
+  children: React.ReactNode
+  actions?: React.ReactNode
+}) {
   return (
-    <div className="text-fg-strong flex h-[22px] items-center px-2 text-[11px] font-bold uppercase">
-      {children}
+    <div
+      className={cn(
+        'text-fg-strong flex h-[22px] items-center px-2 text-[11px] font-bold uppercase',
+        // Room for a finger-sized button on touch screens.
+        actions !== undefined && '[@media(pointer:coarse)]:h-11',
+      )}
+    >
+      <span className="flex-1">{children}</span>
+      {actions}
     </div>
+  )
+}
+
+/** The explorer's New File button: shown on hover, like VS Code's (always on touch screens). */
+function NewFileButton({ naming }: { naming: boolean }) {
+  const full = useTabs((s) => s.tabs.length >= LIMITS.maxTabs)
+  return (
+    <Tooltip content={full ? `At most ${String(LIMITS.maxTabs)} tabs` : 'New File…'}>
+      <button
+        type="button"
+        aria-label="New file"
+        data-testid="explorer-new-file"
+        disabled={full}
+        onMouseDown={(e) => {
+          // Keep the name box open (it would cancel on blur) when the button is pressed again.
+          if (naming) e.preventDefault()
+        }}
+        onClick={() => {
+          startNewFile('explorer')
+        }}
+        className={cn(
+          'text-fg hover:bg-list-hover flex size-5 items-center justify-center rounded-[3px] font-normal normal-case disabled:opacity-40 [@media(pointer:coarse)]:size-11',
+          'opacity-0 group-hover/explorer:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100',
+        )}
+      >
+        <Codicon name="new-file" />
+      </button>
+    </Tooltip>
   )
 }
 
@@ -19,12 +63,17 @@ export function ExplorerView() {
   const members = useRoom((s) => s.members)
   const tabs = useTabs((s) => s.tabs)
   const activeId = useTabs((s) => s.activeId)
+  const naming = useTabs((s) => s.newFileIn === 'explorer')
   const ownerName = (id: string) => members.find((m) => m.memberId === id)?.name ?? 'someone'
   return (
-    <div className="flex flex-col">
-      <SectionHeader>Tabs ({tabs.length})</SectionHeader>
-      {tabs.length === 0 ? (
-        <p className="text-muted px-5 py-2 text-xs">No tabs yet. Press + above the editor.</p>
+    <div className="group/explorer flex flex-col">
+      <SectionHeader actions={<NewFileButton naming={naming} />}>
+        Tabs ({tabs.length})
+      </SectionHeader>
+      {tabs.length === 0 && !naming ? (
+        <p className="text-muted px-5 py-2 text-xs">
+          No tabs yet. Press + above the editor, or New File here.
+        </p>
       ) : (
         <ul data-testid="explorer-tabs">
           {tabs.map((tab) => (
@@ -47,6 +96,11 @@ export function ExplorerView() {
               </button>
             </li>
           ))}
+          {naming && (
+            <li className="flex h-[22px] items-center pr-2 pl-5 [@media(pointer:coarse)]:h-11">
+              <NewFileInput className="w-full" />
+            </li>
+          )}
         </ul>
       )}
       <SectionHeader>People ({onlineCount(members)})</SectionHeader>

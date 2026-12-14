@@ -16,7 +16,7 @@ import {
   canCreateTab,
   closeTab,
   copyTab,
-  createTab,
+  startNewFile,
   downloadTab,
   renameTab,
   setActiveTab,
@@ -28,12 +28,21 @@ import { formatRoomCode } from '@codeshare/shared'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
+import { useTerminal } from '@/store/terminal'
 import { setPaletteOpen, setShareOpen, shell, useUi } from '@/store/ui'
+import { ensureTerminal, killAllTerminals, newTerminal } from '@/lib/terminal/sessions'
 
 type Page = 'root' | 'language' | 'rename' | 'close' | 'delete-room'
 
 const mac = isMacPlatform()
-const SHORTCUT_IDS: readonly string[] = ['palette', 'copyLastMessage', 'focusChat', 'switchTab']
+const SHORTCUT_IDS: readonly string[] = [
+  'palette',
+  'copyLastMessage',
+  'focusChat',
+  'switchTab',
+  'toggleTerminal',
+  'newTerminal',
+]
 const isShortcutId = (s: string): s is Shortcut['id'] => SHORTCUT_IDS.includes(s)
 
 function Item({
@@ -170,6 +179,8 @@ function PageContent({
   const autoCopy = usePrefs((s) => s.autoCopy)
   const setAutoCopy = usePrefs((s) => s.setAutoCopy)
   const exportAllowed = useCanExport()
+  const terminalOpen = useUi((s) => s.terminalOpen)
+  const terminalCount = useTerminal((s) => Object.keys(s.sessions).length)
   if (!info) return null
   const isHost = info.viewerRole === 'host'
   const perms = active ? tabPermissions(active, info.you, info.hostMemberId) : null
@@ -264,9 +275,10 @@ function PageContent({
         {canCreateTab() && (
           <Item
             value="New tab"
+            keywords={['new file', 'create file']}
             icon="add"
             onSelect={run(() => {
-              createTab()
+              startNewFile('tabs')
             })}
           >
             New tab
@@ -487,6 +499,52 @@ function PageContent({
         >
           Toggle chat panel
         </Item>
+        <Item
+          value="Toggle terminal"
+          keywords={['console', 'shell', 'command line']}
+          icon="terminal"
+          shortcut="toggleTerminal"
+          onSelect={run(() => {
+            shell.toggleTerminal(!terminalOpen)
+          })}
+        >
+          {terminalOpen ? 'Hide terminal' : 'Show terminal'}
+        </Item>
+        <Item
+          value="Terminal: New terminal"
+          keywords={['console', 'shell', 'open', 'create']}
+          icon="add"
+          shortcut="newTerminal"
+          onSelect={run(() => {
+            newTerminal()
+            shell.toggleTerminal(true)
+          })}
+        >
+          Terminal: New terminal
+        </Item>
+        <Item
+          value="Terminal: Split terminal"
+          keywords={['console', 'shell', 'side by side']}
+          icon="split-horizontal"
+          shortcut={mac ? '⌃⇧5' : 'Ctrl+Shift+5'}
+          onSelect={run(() => {
+            ensureTerminal()
+            newTerminal({}, true)
+            shell.toggleTerminal(true)
+          })}
+        >
+          Terminal: Split terminal
+        </Item>
+        {terminalCount > 0 && (
+          <Item
+            value="Terminal: Kill all terminals"
+            keywords={['console', 'shell', 'close', 'delete']}
+            icon="trash"
+            onSelect={run(killAllTerminals)}
+          >
+            Terminal: Kill all terminals ({terminalCount})
+          </Item>
+        )}
         <Item
           value="Toggle side bar"
           icon="layout-sidebar-left"

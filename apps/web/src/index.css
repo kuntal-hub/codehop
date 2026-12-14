@@ -180,6 +180,58 @@
     @apply text-sidebar-title text-[11px] font-semibold tracking-wide uppercase;
   }
 
+  /* Chat bubbles: yours are tinted with the accent blue, everyone else's sit on the editor colour. */
+  .chat-bubble-own {
+    background: color-mix(in srgb, var(--vsc-button-bg) 13%, var(--vsc-editor-bg));
+    border-color: color-mix(in srgb, var(--vsc-button-bg) 38%, transparent);
+  }
+  .chat-bubble-other {
+    background: var(--vsc-editor-bg);
+    border-color: var(--vsc-widget-border);
+  }
+  .dark .chat-bubble-other {
+    background: var(--vsc-tab-bg);
+    border-color: var(--vsc-border);
+  }
+
+  /* VS Code style keybinding label. */
+  .kbd {
+    @apply text-fg rounded-[3px] border px-1 font-mono text-[10px] leading-[15px];
+    border-color: var(--vsc-widget-border);
+    border-bottom-width: 2px;
+    background: color-mix(in srgb, var(--vsc-fg) 6%, transparent);
+  }
+
+  /* Typing dots. */
+  .typing-dot {
+    @apply bg-muted inline-block size-1 rounded-full;
+    animation: typing-dot 1.2s infinite ease-in-out;
+  }
+  .typing-dot:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .typing-dot:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+  @keyframes typing-dot {
+    0%,
+    60%,
+    100% {
+      opacity: 0.3;
+      transform: translateY(0);
+    }
+    30% {
+      opacity: 1;
+      transform: translateY(-2px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .typing-dot {
+      animation: none;
+      opacity: 0.6;
+    }
+  }
+
   /* Rendered chat Markdown. */
   .chat-md {
     overflow-wrap: anywhere;
@@ -305,9 +357,144 @@
   pointer-events: none;
 }
 
+/*
+ * Monaco's right-click menu. Monaco draws it in a shadow root placed next to `.monaco-editor`, so it
+ * misses the theme variables set on that element, and it also uses VS Code workbench tokens
+ * (stroke, radius, shadow) the standalone editor never defines: the menu came out with no
+ * background, border or text colour. Custom properties inherit into shadow roots, so they are set
+ * here on the editor's host element, in the colours of the app's own menus (components/ui/menu).
+ */
+.monaco-host {
+  --vscode-menu-background: var(--vsc-widget-bg);
+  --vscode-menu-foreground: var(--vsc-fg-strong);
+  --vscode-menu-border: var(--vsc-widget-border);
+  /* Monaco 0.58 paints the highlighted item with the list hover colours. */
+  --vscode-list-hoverBackground: var(--vsc-focus);
+  --vscode-list-hoverForeground: #ffffff;
+  --vscode-menu-selectionBorder: transparent;
+  --vscode-scrollbarSlider-background: var(--vsc-scrollbar);
+  --vscode-scrollbarSlider-hoverBackground: var(--vsc-scrollbar);
+  --vscode-scrollbarSlider-activeBackground: var(--vsc-scrollbar);
+  --vscode-menu-separatorBackground: var(--vsc-widget-border);
+  --vscode-disabledForeground: var(--vsc-muted-fg);
+  --vscode-descriptionForeground: var(--vsc-muted-fg);
+  --vscode-contrastActiveBorder: transparent;
+  --vscode-strokeThickness: 1px;
+  --vscode-cornerRadius-medium: 3px;
+  --vscode-cornerRadius-large: 5px;
+  --vscode-shadow-lg: 0 6px 20px rgb(0 0 0 / 0.18), 0 1px 4px rgb(0 0 0 / 0.12);
+  --vscode-widget-shadow: rgb(0 0 0 / 0.18);
+  font-family: var(--font-sans);
+}
+
+.dark .monaco-host {
+  --vscode-shadow-lg: 0 6px 20px rgb(0 0 0 / 0.55), 0 1px 4px rgb(0 0 0 / 0.4);
+  --vscode-widget-shadow: rgb(0 0 0 / 0.5);
+}
+
 @utility no-scrollbar {
   scrollbar-width: none;
   &::-webkit-scrollbar {
     display: none;
   }
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Terminal panel. ANSI colours follow VS Code's integrated terminal (darkened a little on light
+ * backgrounds so every colour stays readable).
+ * ------------------------------------------------------------------------------------------- */
+:root {
+  --term-fg: #333333;
+  --term-muted: #6e6e6e;
+  --term-red: #cd3131;
+  --term-green: #107c10;
+  --term-yellow: #7d5e00;
+  --term-blue: #0451a5;
+  --term-magenta: #a626a4;
+  --term-cyan: #0b7a94;
+}
+
+.dark {
+  --term-fg: #cccccc;
+  --term-muted: #8b8b8b;
+  --term-red: #f14c4c;
+  --term-green: #23d18b;
+  --term-yellow: #e5e510;
+  --term-blue: #3b8eea;
+  --term-magenta: #d670d6;
+  --term-cyan: #29b8db;
+}
+
+@layer components {
+  /* --term-font is the user's text size (set on the panel; 13px by default). */
+  .term {
+    color: var(--term-fg);
+    font-family: var(--font-mono);
+    font-size: var(--term-font, 13px);
+    line-height: 1.45;
+  }
+  @media (pointer: coarse) {
+    .term {
+      font-size: max(14px, var(--term-font, 13px));
+    }
+    /* 16px keeps iOS from zooming into the input. */
+    .term-prompt-row {
+      font-size: max(16px, var(--term-font, 13px));
+    }
+  }
+  .term-muted {
+    color: var(--term-muted);
+  }
+  .term-bold {
+    color: var(--vsc-fg-strong);
+    font-weight: 700;
+  }
+  .term-red {
+    color: var(--term-red);
+  }
+  .term-green {
+    color: var(--term-green);
+  }
+  .term-yellow {
+    color: var(--term-yellow);
+  }
+  .term-blue {
+    color: var(--term-blue);
+  }
+  .term-magenta {
+    color: var(--term-magenta);
+  }
+  .term-cyan {
+    color: var(--term-cyan);
+  }
+  .term-string {
+    color: var(--syn-string);
+  }
+  .term-link {
+    cursor: pointer;
+    text-decoration: underline dotted;
+    text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+    text-underline-offset: 3px;
+  }
+  .term-link:hover {
+    text-decoration: underline;
+  }
+  .term-input {
+    color: transparent;
+    caret-color: var(--term-fg);
+    background: transparent;
+    outline: none;
+  }
+  .term-input::selection {
+    color: transparent;
+  }
+}
+
+/* Find in the terminal (CSS Custom Highlight API). */
+::highlight(term-find) {
+  background-color: color-mix(in srgb, #f8c400 35%, transparent);
+}
+::highlight(term-find-current) {
+  background-color: #f8a200;
+  color: #000000;
 }

@@ -1,15 +1,21 @@
 import { create } from 'zustand'
 
 export type SideView = 'explorer' | 'people' | 'settings'
-export type MobileView = 'code' | 'chat' | 'people' | 'more'
+export type MobileView = 'code' | 'chat' | 'people' | 'more' | 'terminal'
 
 interface UiState {
   shareOpen: boolean
   paletteOpen: boolean
+  /** The terminal panel is on screen. */
+  terminalOpen: boolean
 }
 
 /** Room-wide UI state shared by the activity bar, the command palette and the mobile bar. */
-export const useUi = create<UiState>(() => ({ shareOpen: false, paletteOpen: false }))
+export const useUi = create<UiState>(() => ({
+  shareOpen: false,
+  paletteOpen: false,
+  terminalOpen: false,
+}))
 
 export function setShareOpen(open: boolean): void {
   useUi.setState({ shareOpen: open })
@@ -17,6 +23,11 @@ export function setShareOpen(open: boolean): void {
 
 export function setPaletteOpen(open: boolean): void {
   useUi.setState({ paletteOpen: open })
+}
+
+/** Reported by the shell on screen when its terminal panel opens or closes. */
+export function setTerminalShown(open: boolean): void {
+  if (useUi.getState().terminalOpen !== open) useUi.setState({ terminalOpen: open })
 }
 
 /**
@@ -29,20 +40,24 @@ export interface ShellActions {
   showView: (view: SideView) => void
   /** Shows the chat if hidden and puts the cursor in its input. */
   focusChat: () => void
+  /** Opens (true), closes (false) or toggles (no argument) the terminal; opening focuses it. */
+  toggleTerminal: (open?: boolean) => void
 }
 
 const noop = () => undefined
-export const shell: ShellActions = {
+const NOOPS: ShellActions = {
   toggleChat: noop,
   toggleSideBar: noop,
   showView: noop,
   focusChat: noop,
+  toggleTerminal: noop,
 }
+export const shell: ShellActions = { ...NOOPS }
 
 export function registerShell(actions: ShellActions): () => void {
   Object.assign(shell, actions)
   return () => {
-    Object.assign(shell, { toggleChat: noop, toggleSideBar: noop, showView: noop, focusChat: noop })
+    Object.assign(shell, NOOPS)
   }
 }
 

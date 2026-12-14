@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { newPage, twoPeople } from './helpers'
+import { newPage, newTab, twoPeople } from './helpers'
 
 /** Test-only endpoint (ENABLE_TEST_RESET=1): the server forgets everything, like a restart. */
 const RESTART_URL = 'http://localhost:8787/__test/restart'
@@ -27,7 +27,7 @@ test('a server restart is invisible: chat, tabs, the lock and the host come back
   await sendChat(ana, 'said before the restart')
   await expect(ben.getByTestId('chat-message').last()).toContainText('said before the restart')
 
-  await ana.getByRole('button', { name: 'New tab' }).first().click()
+  await newTab(ana)
   await waitForEditor(ana)
   await ana.getByTestId('editor-pane').locator('.view-lines').click()
   await ana.keyboard.type('const kept = true')

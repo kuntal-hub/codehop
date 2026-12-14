@@ -33,8 +33,17 @@ export function TypingIndicator() {
           : 'Several people are typing…'
 
   return (
-    <div className="text-muted h-4 truncate px-3 text-[11px] italic" aria-live="polite">
-      {text}
+    <div className="text-muted flex h-5 items-center gap-2 px-4 text-[11px]" aria-live="polite">
+      {text && (
+        <>
+          <span className="flex items-center gap-[3px]" aria-hidden>
+            <span className="typing-dot" />
+            <span className="typing-dot" />
+            <span className="typing-dot" />
+          </span>
+          <span className="truncate">{text}</span>
+        </>
+      )}
     </div>
   )
 }

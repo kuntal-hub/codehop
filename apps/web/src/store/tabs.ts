@@ -1,14 +1,18 @@
 import { create } from 'zustand'
-import type { TabMeta } from '@codeshare/shared'
+import { LIMITS, tabTitleSchema, type TabMeta } from '@codeshare/shared'
 
 interface TabsState {
   /** Open tabs in creation order. */
   tabs: TabMeta[]
   /** The tab shown in the editor group (local to this browser). */
   activeId: string | null
+  /** Where the "new file" name box is open, if anywhere (local to this browser). */
+  newFileIn: NewFilePlace | null
 }
 
-export const useTabs = create<TabsState>(() => ({ tabs: [], activeId: null }))
+export type NewFilePlace = 'explorer' | 'tabs'
+
+export const useTabs = create<TabsState>(() => ({ tabs: [], activeId: null, newFileIn: null }))
 
 /** Insert or replace a tab, keeping creation order. */
 export function upsertTab(tabs: TabMeta[], tab: TabMeta): TabMeta[] {
@@ -39,6 +43,28 @@ export function nextUntitled(tabs: TabMeta[]): string {
     const title = `Untitled-${String(n)}`
     if (!taken.has(title.toLowerCase())) return title
   }
+}
+
+/**
+ * Why `name` can't be a new tab's name (VS Code's wording), or null if it can. Tabs have no
+ * folders, so `/` and `\` are refused rather than creating one.
+ */
+export function newFileNameError(name: string, tabs: TabMeta[]): string | null {
+  const trimmed = name.trim()
+  if (trimmed === '') return 'A file name must be provided.'
+  if (trimmed === '.' || trimmed === '..') return `The name ${trimmed} is not valid as a file name.`
+  if (/[\\/]/.test(trimmed)) return "Folders aren't supported: a name can't contain / or \\."
+  if (trimmed.length > LIMITS.maxTabTitleLength) {
+    return `A name can be at most ${String(LIMITS.maxTabTitleLength)} characters long.`
+  }
+  if (!tabTitleSchema.safeParse(trimmed).success) {
+    return `The name ${trimmed} is not valid as a file name.`
+  }
+  const lower = trimmed.toLowerCase()
+  if (tabs.some((t) => t.title.toLowerCase() === lower)) {
+    return `A file ${trimmed} already exists. Please choose a different name.`
+  }
+  return null
 }
 
 /** `base.ext`, or `base-2.ext`, `base-3.ext`… if taken. */

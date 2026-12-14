@@ -1,12 +1,25 @@
 /**
  * Monaco, trimmed to what a shared scratchpad needs. Loaded lazily (only on pointer devices).
  *
- * `monaco-editor`'s main entry pulls in ~80 languages plus the TypeScript/JSON/CSS/HTML language
- * services (several MB of workers). Instead we take the core API, a curated set of editor features
- * and the Monarch tokenizers for our tab languages. Only the generic editor worker is bundled.
+ * `monaco-editor`'s main entry pulls in ~80 languages. Instead we take the core API, a curated set
+ * of editor features and the Monarch tokenizers for our tab languages. Suggestions come from:
+ * - the TypeScript/JavaScript, HTML, CSS and JSON language services. Each one's code and worker
+ *   load the first time a tab in that language opens (the TypeScript worker is the big one);
+ * - for every other language, keywords, built-ins, snippets and the file's own words
+ *   (monacoCompletions.ts).
  */
 import * as monaco from 'monaco-editor/editor/editor.api.js'
 import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker'
+import CssWorker from 'monaco-editor/languages/features/css/css.worker.js?worker'
+import HtmlWorker from 'monaco-editor/languages/features/html/html.worker.js?worker'
+import JsonWorker from 'monaco-editor/languages/features/json/json.worker.js?worker'
+import TsWorker from 'monaco-editor/languages/features/typescript/ts.worker.js?worker'
+import {
+  javascriptDefaults,
+  JsxEmit,
+  typescriptDefaults,
+} from 'monaco-editor/languages/features/typescript/register.js'
+import { registerCompletions } from './monacoCompletions'
 
 import 'monaco-editor/features/codicon/register.js'
 import 'monaco-editor/features/codeEditor/register.js'
@@ -30,8 +43,13 @@ import 'monaco-editor/features/longLinesHelper/register.js'
 import 'monaco-editor/features/multicursor/register.js'
 import 'monaco-editor/features/quickCommand/register.js'
 import 'monaco-editor/features/readOnlyMessage/register.js'
+import 'monaco-editor/features/parameterHints/register.js'
 import 'monaco-editor/features/smartSelect/register.js'
+import 'monaco-editor/features/snippet/register.js'
 import 'monaco-editor/features/suggest/register.js'
+// The suggestion popup itself. No `features/*/register.js` in Monaco 0.58 includes it (`suggest`
+// only adds inline completions), so without this import there are no suggestions at all.
+import 'monaco-editor/editor/contrib/suggest/browser/suggestController.js'
 import 'monaco-editor/features/tokenization/register.js'
 import 'monaco-editor/features/unicodeHighlighter/register.js'
 import 'monaco-editor/features/wordHighlighter/register.js'
@@ -58,33 +76,68 @@ import 'monaco-editor/languages/definitions/typescript/register.js'
 import 'monaco-editor/languages/definitions/xml/register.js'
 import 'monaco-editor/languages/definitions/yaml/register.js'
 
+// Language services (completions, hovers, diagnostics). JSON's also brings its grammar.
+import 'monaco-editor/languages/features/css/register.js'
+import 'monaco-editor/languages/features/html/register.js'
+import 'monaco-editor/languages/features/json/register.js'
+
+// Each language service asks for a worker by its language id; everything else is the editor's own.
 self.MonacoEnvironment = {
-  getWorker: () => new EditorWorker(),
+  getWorker: (_moduleId: string, label: string) => {
+    switch (label) {
+      case 'typescript':
+      case 'javascript':
+        return new TsWorker()
+      case 'css':
+      case 'scss':
+      case 'less':
+        return new CssWorker()
+      case 'html':
+      case 'handlebars':
+      case 'razor':
+        return new HtmlWorker()
+      case 'json':
+        return new JsonWorker()
+      default:
+        return new EditorWorker()
+    }
+  },
 }
 
-// JSON's only Monaco grammar lives in the (large) JSON language service; a small Monarch one does.
-monaco.languages.register({ id: 'json', extensions: ['.json'], aliases: ['JSON'] })
-monaco.languages.setMonarchTokensProvider('json', {
-  tokenizer: {
-    root: [
-      [/"(?:[^"\\]|\\.)*"(?=\s*:)/, 'type'],
-      [/"(?:[^"\\]|\\.)*"/, 'string'],
-      [/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/, 'number'],
-      [/\b(?:true|false|null)\b/, 'keyword'],
-      [/[{}[\],:]/, 'delimiter'],
-    ],
-  },
-})
-monaco.languages.setLanguageConfiguration('json', {
-  brackets: [
-    ['{', '}'],
-    ['[', ']'],
-  ],
-  autoClosingPairs: [
-    { open: '{', close: '}' },
-    { open: '[', close: ']' },
-    { open: '"', close: '"', notIn: ['string'] },
-  ],
-})
+/*
+ * A tab is a scratch file, not part of a project:
+ * - every file is its own module, so `const name = …` doesn't clash with DOM globals;
+ * - JSX is allowed (TypeScript tabs use a .tsx name, JavaScript tabs .jsx);
+ * - imports can't be resolved, so "cannot find module" errors are hidden.
+ */
+const UNRESOLVABLE_IMPORT_CODES = [2307, 2792, 7016]
+for (const defaults of [typescriptDefaults, javascriptDefaults]) {
+  defaults.setCompilerOptions({
+    ...defaults.getCompilerOptions(),
+    jsx: JsxEmit.Preserve,
+    moduleDetection: 3, // ts.ModuleDetectionKind.Force
+    esModuleInterop: true,
+  })
+  defaults.setDiagnosticsOptions({
+    ...defaults.getDiagnosticsOptions(),
+    diagnosticCodesToIgnore: UNRESOLVABLE_IMPORT_CODES,
+  })
+}
+
+registerCompletions(monaco)
+
+/** Model file names: the TypeScript service picks TS/TSX/JS/JSX parsing from the extension. */
+const EXTENSIONS: Partial<Record<string, string>> = { typescript: '.tsx', javascript: '.jsx' }
+let modelCount = 0
+
+/** A new, uniquely named model for a tab in `language`. */
+export function createTabModel(tabId: string, language: string): monaco.editor.ITextModel {
+  modelCount += 1
+  const uri = monaco.Uri.from({
+    scheme: 'inmemory',
+    path: `/${tabId}/${String(modelCount)}${EXTENSIONS[language] ?? ''}`,
+  })
+  return monaco.editor.createModel('', language, uri)
+}
 
 export { monaco }

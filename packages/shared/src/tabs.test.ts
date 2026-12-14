@@ -3,6 +3,7 @@ import { collabDocName, parseCollabDocName } from './collab'
 import {
   TAB_LANGUAGES,
   fileNameForTab,
+  retitleForLanguage,
   tabLanguageFromFileName,
   tabLanguageFromHint,
 } from './languages'
@@ -38,6 +39,25 @@ describe('tab languages', () => {
     expect(fileNameForTab('a/b\\c:d', 'go')).toBe('a_b_c_d.go')
     expect(fileNameForTab('...', 'json')).toBe('untitled.json')
     expect(fileNameForTab('  ', 'markdown')).toBe('untitled.md')
+  })
+
+  it('renames a tab to match a newly picked language', () => {
+    expect(retitleForLanguage('index.js', 'typescript')).toBe('index.ts')
+    expect(retitleForLanguage('main.py', 'plaintext')).toBe('main.txt')
+    expect(retitleForLanguage('Untitled-1', 'python')).toBe('Untitled-1.py')
+    expect(retitleForLanguage('README.MD', 'html')).toBe('README.html')
+    expect(retitleForLanguage('App.test.tsx', 'javascript')).toBe('App.test.jsx')
+    expect(retitleForLanguage('App.jsx', 'typescript')).toBe('App.tsx')
+    expect(retitleForLanguage('App.jsx', 'python')).toBe('App.py')
+    expect(retitleForLanguage('my.config', 'yaml')).toBe('my.config.yaml')
+    expect(retitleForLanguage('.env', 'shell')).toBe('.env.sh')
+    expect(retitleForLanguage('trailing.', 'go')).toBe('trailing.go')
+    expect(retitleForLanguage('.py', 'go')).toBe('.py.go')
+    // Already the right extension, even a non-default one: unchanged.
+    expect(retitleForLanguage('App.tsx', 'typescript')).toBe('App.tsx')
+    expect(retitleForLanguage('ci.yml', 'yaml')).toBe('ci.yml')
+    // Stays within the title limit.
+    expect(retitleForLanguage('abcdefghij', 'swift', 10)).toBe('abcd.swift')
   })
 
   it('has an extension for every language', () => {

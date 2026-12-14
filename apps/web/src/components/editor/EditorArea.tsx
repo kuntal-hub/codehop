@@ -3,7 +3,7 @@ import { lazy, Suspense } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { Button } from '@/components/ui/button'
 import { useTabDoc } from '@/lib/collab/useTabDoc'
-import { canCreateTab, createTab, setTabLocked } from '@/lib/tabs/tabActions'
+import { canCreateTab, setTabLocked, startNewFile } from '@/lib/tabs/tabActions'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { usePrefs } from '@/store/prefs'
 import { useTabs } from '@/store/tabs'
@@ -37,7 +37,7 @@ function EmptyEditor() {
         <Button
           variant="secondary"
           onClick={() => {
-            createTab()
+            startNewFile('tabs')
           }}
         >
           <Codicon name="add" /> New tab

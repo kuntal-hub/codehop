@@ -1,38 +1,21 @@
-import { LIMITS, TAB_LANGUAGES, type TabLanguage, type TabMeta } from '@codeshare/shared'
+import { LIMITS, TAB_LANGUAGES, type TabMeta } from '@codeshare/shared'
 import { useEffect, useRef, useState } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Tooltip } from '@/components/ui/tooltip'
-import { closeTab, createTab, renameTab, setActiveTab } from '@/lib/tabs/tabActions'
+import { closeTab, renameTab, setActiveTab, startNewFile } from '@/lib/tabs/tabActions'
 import { cn } from '@/lib/utils'
 import { useTabs } from '@/store/tabs'
 import { EditorActions } from './EditorActions'
+import { NewFileInput } from './NewFileInput'
+import { TabIcon } from './TabIcon'
 import { useTabContext } from './useTabContext'
-
-const LANGUAGE_ICON: Partial<Record<TabLanguage, string>> = {
-  plaintext: 'file',
-  markdown: 'markdown',
-  json: 'json',
-  shell: 'terminal',
-  html: 'code',
-  xml: 'code',
-}
-
-export function TabIcon({ language, className }: { language: TabLanguage; className?: string }) {
-  return (
-    <span title={TAB_LANGUAGES[language].label} className={cn('flex', className)}>
-      <i
-        aria-hidden
-        className={cn('codicon', `codicon-${LANGUAGE_ICON[language] ?? 'file-code'}`)}
-      />
-    </span>
-  )
-}
 
 /** VS Code-style editor tabs with a new-tab button and the active tab's actions on the right. */
 export function TabStrip() {
   const tabs = useTabs((s) => s.tabs)
   const activeId = useTabs((s) => s.activeId)
+  const naming = useTabs((s) => s.newFileIn === 'tabs')
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [closing, setClosing] = useState<TabMeta | null>(null)
   const active = tabs.find((t) => t.id === activeId)
@@ -62,13 +45,23 @@ export function TabStrip() {
             }}
           />
         ))}
+        {naming && (
+          // The tab-to-be, named before it exists (VS Code's explorer does the same for files).
+          <div className="bg-tab-active border-border flex h-full w-52 shrink-0 items-center border-r px-2 shadow-[inset_0_1px_0_var(--vsc-focus)]">
+            <NewFileInput className="w-full" />
+          </div>
+        )}
         <Tooltip content={full ? `At most ${String(LIMITS.maxTabs)} tabs` : 'New tab'}>
           <button
             type="button"
             aria-label="New tab"
             disabled={full}
+            onMouseDown={(e) => {
+              // Keep the name box open (it would cancel on blur) when + is pressed again.
+              if (naming) e.preventDefault()
+            }}
             onClick={() => {
-              createTab()
+              startNewFile('tabs')
             }}
             className="text-tab-fg hover:text-tab-active-fg flex w-9 shrink-0 items-center justify-center disabled:opacity-40"
           >

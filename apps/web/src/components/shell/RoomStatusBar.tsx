@@ -2,13 +2,16 @@ import { TAB_LANGUAGES, formatRoomCode } from '@codeshare/shared'
 import { Codicon } from '@/components/Codicon'
 import { LanguageMenu } from '@/components/editor/LanguageMenu'
 import { copyWithToast } from '@/lib/clipboard'
+import { isMacPlatform, shortcutLabel } from '@/lib/shortcuts'
 import { useRoom } from '@/store/room'
 import { onlineCount } from '@/store/roomModel'
 import { useTabs } from '@/store/tabs'
+import { shell, useUi } from '@/store/ui'
 import { StatusBar, StatusItem } from './StatusBar'
 
 export function RoomStatusBar() {
   const info = useRoom((s) => s.info)
+  const terminalOpen = useUi((s) => s.terminalOpen)
   const members = useRoom((s) => s.members)
   const active = useTabs((s) => s.tabs.find((t) => t.id === s.activeId))
   if (!info) return <StatusBar />
@@ -45,25 +48,38 @@ export function RoomStatusBar() {
         </>
       }
       right={
-        active && (
-          <>
-            {lockOwner !== null && (
-              <StatusItem tooltip="This tab is locked" disabled data-testid="status-lock">
-                <Codicon name="lock" />
-                Locked by {lockOwner}
-              </StatusItem>
-            )}
-            <LanguageMenu
-              tab={active}
-              side="top"
-              trigger={
-                <StatusItem title="Change language" data-testid="status-language">
-                  {TAB_LANGUAGES[active.language].label}
+        <>
+          <StatusItem
+            tooltip={`${terminalOpen ? 'Hide' : 'Show'} terminal (${shortcutLabel('toggleTerminal', isMacPlatform())})`}
+            aria-label="Toggle terminal"
+            aria-pressed={terminalOpen}
+            data-testid="status-terminal"
+            onClick={() => {
+              shell.toggleTerminal(!terminalOpen)
+            }}
+          >
+            <Codicon name="terminal" />
+          </StatusItem>
+          {active && (
+            <>
+              {lockOwner !== null && (
+                <StatusItem tooltip="This tab is locked" disabled data-testid="status-lock">
+                  <Codicon name="lock" />
+                  Locked by {lockOwner}
                 </StatusItem>
-              }
-            />
-          </>
-        )
+              )}
+              <LanguageMenu
+                tab={active}
+                side="top"
+                trigger={
+                  <StatusItem title="Change language" data-testid="status-language">
+                    {TAB_LANGUAGES[active.language].label}
+                  </StatusItem>
+                }
+              />
+            </>
+          )}
+        </>
       }
     />
   )

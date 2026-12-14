@@ -85,6 +85,34 @@ export function tabLanguageFromFileName(name: string): TabLanguage | undefined {
   return tabLanguageFromHint(name.slice(dot + 1))
 }
 
+/** JSX flavours keep their `x` when switching between JavaScript and TypeScript. */
+const JSX_EXT: Partial<Record<string, Partial<Record<TabLanguage, string>>>> = {
+  jsx: { typescript: 'tsx' },
+  tsx: { javascript: 'jsx' },
+}
+
+/**
+ * The title after the tab switches to `language`, as a file name would change: a known extension
+ * is swapped for the language's own (`index.js` → `index.ts`), a name without one gains it
+ * (`notes` → `notes.py`), and a name that already means `language` (`App.tsx`) is kept. An
+ * unknown extension is kept too (`my.config` → `my.config.py`), so no part of the name is lost.
+ */
+export function retitleForLanguage(
+  title: string,
+  language: TabLanguage,
+  maxLength = Number.POSITIVE_INFINITY,
+): string {
+  const current = tabLanguageFromFileName(title)
+  if (current === language) return title
+  const dot = title.lastIndexOf('.')
+  const oldExt = current !== undefined ? title.slice(dot + 1).toLowerCase() : ''
+  const ext = JSX_EXT[oldExt]?.[language] ?? TAB_LANGUAGES[language].ext
+  let base = current !== undefined ? title.slice(0, dot) : title.replace(/\.+$/, '')
+  if (base === '') base = 'untitled'
+  if (base.length + ext.length + 1 > maxLength) base = base.slice(0, maxLength - ext.length - 1)
+  return `${base}.${ext}`
+}
+
 /** File name for downloads: the title, made safe, with the language's extension. */
 export function fileNameForTab(title: string, language: TabLanguage): string {
   const safe =

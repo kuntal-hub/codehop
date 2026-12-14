@@ -9,6 +9,8 @@ export type Shortcut =
   | { id: 'copyLastMessage' }
   | { id: 'focusChat' }
   | { id: 'switchTab'; index: number }
+  | { id: 'toggleTerminal' }
+  | { id: 'newTerminal' }
 
 export interface KeyLike {
   key: string
@@ -44,6 +46,11 @@ export function matchShortcut(e: KeyLike, mac: boolean): Shortcut | null {
   // Focus chat: Ctrl/Cmd+K.
   if (mod && !e.shiftKey && !e.altKey && isLetter(e, 'k')) return { id: 'focusChat' }
 
+  // Terminal: Ctrl+` on every platform, as in VS Code (physical key, so any layout works).
+  if (e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'Backquote') {
+    return { id: e.shiftKey ? 'newTerminal' : 'toggleTerminal' }
+  }
+
   // Switch tabs: Alt+1…9 (physical digit keys, so it works with Option on a Mac).
   if (noMod && e.altKey && !e.shiftKey) {
     const digit = /^Digit([1-9])$/.exec(e.code)
@@ -66,5 +73,9 @@ export function shortcutLabel(id: Shortcut['id'], mac: boolean): string {
       return `${mod}K`
     case 'switchTab':
       return `${alt}1…9`
+    case 'toggleTerminal':
+      return mac ? '⌃`' : 'Ctrl+`'
+    case 'newTerminal':
+      return mac ? '⌃⇧`' : 'Ctrl+Shift+`'
   }
 }

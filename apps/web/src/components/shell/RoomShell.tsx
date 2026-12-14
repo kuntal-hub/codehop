@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels'
+import { getActiveEditor } from '@/lib/editor/activeEditor'
 import { layoutStorage } from '@/lib/storage'
+import { requestTerminalFocus } from '@/store/terminal'
 import { ActivityBar, type SideView } from './ActivityBar'
 import { ChatPanel } from '@/components/chat/ChatPanel'
 import { EditorArea } from '@/components/editor/EditorArea'
@@ -9,7 +11,10 @@ import { SideBar } from './SideBar'
 import { MobileShell } from './MobileShell'
 import { RoomOverlays } from './RoomOverlays'
 import { useMediaQuery } from '@/lib/useMediaQuery'
-import { focusChatInput, registerShell } from '@/store/ui'
+import { focusChatInput, registerShell, setTerminalShown, shell } from '@/store/ui'
+
+// The terminal's code is loaded the first time it opens.
+const TerminalPanel = lazy(() => import('@/components/terminal/TerminalPanel'))
 
 function ResizeHandle() {
   return (
@@ -17,8 +22,18 @@ function ResizeHandle() {
   )
 }
 
+function HorizontalResizeHandle() {
+  return (
+    <Separator className="bg-border hover:bg-focus data-[separator=active]:bg-focus h-px transition-colors" />
+  )
+}
+
 /** Below this width the room shows one view at a time (§12). */
 export const MOBILE_QUERY = '(max-width: 899px)'
+
+/** Terminal height when it opens for the first time, and when un-maximized. */
+const TERMINAL_DEFAULT = '35%'
+const TERMINAL_MAX = '85%'
 
 export function RoomShell() {
   const mobile = useMediaQuery(MOBILE_QUERY)
@@ -30,14 +45,20 @@ export function RoomShell() {
   )
 }
 
-/** The VS Code-like workspace: activity bar, side bar, editor group, chat panel, status bar. */
+/** The VS Code-like workspace: activity bar, side bar, editor group + terminal, chat, status bar. */
 function DesktopShell() {
   const [view, setView] = useState<SideView>('explorer')
   const [sideCollapsed, setSideCollapsed] = useState(false)
   const [chatCollapsed, setChatCollapsed] = useState(false)
+  const [terminalSize, setTerminalSize] = useState(0)
+  const [terminalLoaded, setTerminalLoaded] = useState(false)
   const sideRef = usePanelRef()
   const chatRef = usePanelRef()
+  const terminalRef = usePanelRef()
   const layout = useDefaultLayout({ id: 'room', storage: layoutStorage })
+  const editorLayout = useDefaultLayout({ id: 'room-editor', storage: layoutStorage })
+  const terminalOpen = terminalSize > 0
+  if (terminalOpen && !terminalLoaded) setTerminalLoaded(true)
 
   function selectView(next: SideView) {
     const panel = sideRef.current
@@ -54,30 +75,59 @@ function DesktopShell() {
     else panel?.collapse()
   }
 
+  useEffect(() => {
+    setTerminalShown(terminalOpen)
+  }, [terminalOpen])
   useEffect(
-    () =>
-      registerShell({
-        toggleChat: () => {
-          const panel = chatRef.current
-          if (panel?.isCollapsed()) panel.expand()
-          else panel?.collapse()
-        },
-        toggleSideBar: () => {
-          const panel = sideRef.current
-          if (panel?.isCollapsed()) panel.expand()
-          else panel?.collapse()
-        },
-        showView: (next) => {
-          setView(next)
-          sideRef.current?.expand()
-        },
-        focusChat: () => {
-          chatRef.current?.expand()
-          focusChatInput()
-        },
-      }),
-    [chatRef, sideRef],
+    () => () => {
+      setTerminalShown(false)
+    },
+    [],
   )
+
+  useEffect(() => {
+    const setTerminal = (open?: boolean) => {
+      const panel = terminalRef.current
+      if (!panel) return
+      const isOpen = !panel.isCollapsed()
+      const next = open ?? !isOpen
+      if (next) {
+        if (!isOpen) {
+          panel.expand()
+          // First time (nothing remembered): open at a comfortable height, not the minimum.
+          if (panel.getSize().asPercentage < 15) panel.resize(TERMINAL_DEFAULT)
+        }
+        requestTerminalFocus()
+      } else if (isOpen) {
+        const hadFocus = document.activeElement?.closest('[data-terminal]') != null
+        panel.collapse()
+        if (hadFocus) getActiveEditor()?.focus()
+      }
+    }
+    return registerShell({
+      toggleChat: () => {
+        const panel = chatRef.current
+        if (panel?.isCollapsed()) panel.expand()
+        else panel?.collapse()
+      },
+      toggleSideBar: () => {
+        const panel = sideRef.current
+        if (panel?.isCollapsed()) panel.expand()
+        else panel?.collapse()
+      },
+      showView: (next) => {
+        setView(next)
+        sideRef.current?.expand()
+      },
+      focusChat: () => {
+        chatRef.current?.expand()
+        focusChatInput()
+      },
+      toggleTerminal: setTerminal,
+    })
+  }, [chatRef, sideRef, terminalRef])
+
+  const maximized = terminalSize > 80
 
   return (
     <div className="flex h-full flex-col">
@@ -87,6 +137,10 @@ function DesktopShell() {
           chatOpen={!chatCollapsed}
           onSelectView={selectView}
           onToggleChat={toggleChat}
+          terminalOpen={terminalOpen}
+          onToggleTerminal={() => {
+            shell.toggleTerminal(!terminalOpen)
+          }}
         />
         <Group
           id="room"
@@ -109,7 +163,45 @@ function DesktopShell() {
           </Panel>
           <ResizeHandle />
           <Panel id="editor" minSize="30%">
-            <EditorArea />
+            <Group
+              id="room-editor"
+              orientation="vertical"
+              className="h-full"
+              defaultLayout={editorLayout.defaultLayout}
+              onLayoutChanged={editorLayout.onLayoutChanged}
+            >
+              <Panel id="editor-main" minSize={80}>
+                <EditorArea />
+              </Panel>
+              <HorizontalResizeHandle />
+              <Panel
+                id="terminal"
+                panelRef={terminalRef}
+                collapsible
+                minSize={120}
+                defaultSize="0%"
+                onResize={(size) => {
+                  setTerminalSize(size.inPixels < 1 ? 0 : size.asPercentage)
+                }}
+              >
+                {terminalLoaded && (
+                  <Suspense fallback={<div className="bg-editor h-full" />}>
+                    <TerminalPanel
+                      shown={terminalOpen}
+                      onClose={() => {
+                        const hadFocus = document.activeElement?.closest('[data-terminal]') != null
+                        terminalRef.current?.collapse()
+                        if (hadFocus) getActiveEditor()?.focus()
+                      }}
+                      maximized={maximized}
+                      onToggleMaximize={() => {
+                        terminalRef.current?.resize(maximized ? TERMINAL_DEFAULT : TERMINAL_MAX)
+                      }}
+                    />
+                  </Suspense>
+                )}
+              </Panel>
+            </Group>
           </Panel>
           <ResizeHandle />
           <Panel

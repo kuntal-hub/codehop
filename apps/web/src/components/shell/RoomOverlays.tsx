@@ -3,6 +3,7 @@ import { ShareDialog } from '@/components/share/ShareDialog'
 import { copyLastMessage } from '@/lib/chat/chatActions'
 import { isMacPlatform, matchShortcut } from '@/lib/shortcuts'
 import { setActiveTab } from '@/lib/tabs/tabActions'
+import { newTerminal } from '@/lib/terminal/sessions'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
 import { setPaletteOpen, setShareOpen, shell, useUi } from '@/store/ui'
@@ -35,6 +36,18 @@ function useGlobalShortcuts(): void {
           if (tab) setActiveTab(tab.id)
           return
         }
+        case 'toggleTerminal': {
+          // As in VS Code: open and focus it; if it already has focus, hide it.
+          setPaletteOpen(false)
+          const focused = document.activeElement?.closest('[data-terminal]') != null
+          shell.toggleTerminal(!(useUi.getState().terminalOpen && focused))
+          return
+        }
+        case 'newTerminal':
+          setPaletteOpen(false)
+          newTerminal()
+          shell.toggleTerminal(true)
+          return
       }
     }
     window.addEventListener('keydown', onKeyDown, { capture: true })

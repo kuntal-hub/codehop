@@ -1,5 +1,5 @@
-import { LIMITS, chatTextSchema } from '@codeshare/shared'
-import { memo, useState } from 'react'
+import { LIMITS, chatTextSchema, colorForMember } from '@codeshare/shared'
+import { memo, useState, type CSSProperties } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { Tooltip } from '@/components/ui/tooltip'
 import { deleteChat, editChat } from '@/lib/chat/chatActions'
@@ -12,6 +12,36 @@ import { Markdown } from './Markdown'
 
 function formatTime(ts: number): string {
   return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+function formatFull(ts: number): string {
+  return new Date(ts).toLocaleString([], {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  // Array.from keeps emoji and other surrogate pairs whole.
+  const first = Array.from(parts[0] ?? '')[0] ?? '?'
+  const second = parts.length > 1 ? (Array.from(parts.at(-1) ?? '')[0] ?? '') : ''
+  return (first + second).toUpperCase()
+}
+
+function Avatar({ name, color }: { name: string; color: string }) {
+  return (
+    <span
+      aria-hidden
+      className="flex size-6 items-center justify-center rounded-[4px] font-mono text-[10px] font-semibold text-white select-none"
+      style={{ backgroundColor: color }}
+    >
+      {initials(name)}
+    </span>
+  )
 }
 
 function ActionButton({
@@ -51,7 +81,7 @@ function EditBox({ id, initial, onDone }: { id: string; initial: string; onDone:
     onDone()
   }
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1.5">
       <textarea
         autoFocus
         value={value}
@@ -67,16 +97,19 @@ function EditBox({ id, initial, onDone }: { id: string; initial: string; onDone:
             save()
           }
         }}
-        className="bg-input text-input-fg border-focus w-full resize-y rounded-[2px] border px-2 py-1 font-mono text-[12px] outline-none"
+        className="bg-input text-input-fg border-focus w-full resize-y rounded-[3px] border px-2 py-1 font-mono text-[12px] outline-none"
       />
-      <div className="text-muted flex items-center gap-2 text-[11px]">
-        <span>Esc to cancel · Enter to save</span>
+      <div className="text-muted flex items-center gap-1 text-[11px]">
+        <span className="kbd">Esc</span>
+        <span className="mr-1">cancel</span>
+        <span className="kbd">Enter</span>
+        <span>save</span>
         <button type="button" className="text-link ml-auto hover:underline" onClick={onDone}>
           Cancel
         </button>
         <button
           type="button"
-          className="text-link hover:underline disabled:opacity-50"
+          className="bg-button text-button-fg hover:bg-button-hover ml-1 rounded-[2px] px-2 py-0.5 disabled:opacity-50"
           disabled={!valid}
           onClick={save}
         >
@@ -105,22 +138,24 @@ export const MessageItem = memo(function MessageItem({
   if (message.system) {
     // Server announcement (e.g. a host change): plain text, no actions.
     return (
-      <li
-        className="text-muted flex items-center gap-2 px-3 py-1.5 text-[11px]"
-        data-testid="chat-system"
-        data-message-id={message.id}
-      >
-        <span className="bg-border h-px flex-1" aria-hidden />
-        <span className="text-center">
-          {message.text} <span className="opacity-70">· {formatTime(message.createdAt)}</span>
+      <li className="flex justify-center px-3 py-2" data-message-id={message.id}>
+        <span
+          className="border-border bg-editor text-muted flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px]"
+          data-testid="chat-system"
+        >
+          <Codicon name="info" className="text-[12px]! opacity-80" />
+          <span className="min-w-0">
+            {message.text}{' '}
+            <span className="font-mono opacity-70">· {formatTime(message.createdAt)}</span>
+          </span>
         </span>
-        <span className="bg-border h-px flex-1" aria-hidden />
       </li>
     )
   }
 
   const canEdit = isOwn && !message.deleted && !message.pending
   const canDelete = (isOwn || canModerate) && !message.deleted
+  const accent = isOwn ? 'var(--vsc-button-bg)' : colorForMember(message.authorId).color
 
   function onDelete() {
     if (!confirmDelete) {
@@ -133,93 +168,158 @@ export const MessageItem = memo(function MessageItem({
     deleteChat(message.id)
   }
 
-  return (
-    <li
-      className={cn('group hover:bg-list-hover/50 relative px-3', showHeader ? 'pt-2' : 'pt-0.5')}
-      data-testid="chat-message"
-      data-message-id={message.id}
+  const header = showHeader && (
+    <div
+      className={cn(
+        'mb-1 flex items-baseline gap-1.5 text-xs',
+        isOwn ? 'flex-row-reverse pr-0.5' : 'pl-0.5',
+      )}
     >
-      {showHeader && (
-        <div className="flex items-baseline gap-1.5 text-xs">
-          <span className="text-fg-strong font-semibold" data-testid="chat-author">
-            {message.authorName}
-          </span>
-          <span className="text-muted">· {formatTime(message.createdAt)}</span>
+      {isOwn ? (
+        <span className="text-fg-strong font-semibold">You</span>
+      ) : (
+        <span className="text-fg-strong truncate font-semibold" data-testid="chat-author">
+          {message.authorName}
+        </span>
+      )}
+      <span className="text-muted font-mono text-[10.5px]">{formatTime(message.createdAt)}</span>
+    </div>
+  )
+
+  const bubbleStyle: CSSProperties = message.deleted
+    ? {}
+    : isOwn
+      ? { borderRightColor: accent }
+      : { borderLeftColor: accent }
+
+  const bubble = (
+    <div
+      title={formatFull(message.createdAt)}
+      style={bubbleStyle}
+      className={cn(
+        'text-fg min-w-0 rounded-[6px] border px-2.5 py-1.5 text-[13px] leading-[1.5]',
+        editing ? 'w-full' : 'w-fit max-w-full',
+        message.deleted
+          ? 'border-widget-border border-dashed bg-transparent'
+          : isOwn
+            ? 'chat-bubble-own border-r-2'
+            : 'chat-bubble-other border-l-2',
+        showHeader && !message.deleted && (isOwn ? 'rounded-tr-[2px]' : 'rounded-tl-[2px]'),
+        message.pending && 'opacity-70',
+      )}
+    >
+      {message.deleted ? (
+        <span className="text-muted flex items-center gap-1.5 italic" data-testid="chat-deleted">
+          <Codicon name="circle-slash" className="text-[12px]!" />
+          Message deleted
+        </span>
+      ) : editing ? (
+        <EditBox
+          id={message.id}
+          initial={message.text}
+          onDone={() => {
+            setEditing(false)
+          }}
+        />
+      ) : (
+        <div data-testid="chat-text">
+          <Markdown text={message.text} />
         </div>
       )}
-
-      <div className="text-fg pr-2 text-[13px] leading-[1.45]">
-        {message.deleted ? (
-          <span className="text-muted italic" data-testid="chat-deleted">
-            Message deleted
-          </span>
-        ) : editing ? (
-          <EditBox
-            id={message.id}
-            initial={message.text}
-            onDone={() => {
-              setEditing(false)
-            }}
-          />
-        ) : (
-          <div data-testid="chat-text">
-            <Markdown text={message.text} />
-          </div>
-        )}
-        {!message.deleted && (message.pending || message.editedAt !== undefined) && (
-          <div className="text-muted flex items-center gap-1 text-[11px]">
-            {message.pending && (
-              <span title="Waiting to send" data-testid="chat-pending">
-                ⏳ sending…
-              </span>
-            )}
-            {message.editedAt !== undefined && <span data-testid="chat-edited">(edited)</span>}
-          </div>
-        )}
-      </div>
-
-      {!message.deleted && !editing && (
-        <div
-          className={cn(
-            'bg-sidebar border-border absolute top-1 right-2 flex items-center gap-0.5 rounded-[3px] border p-0.5 shadow-sm',
-            'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100',
-            confirmDelete && 'opacity-100',
+      {!message.deleted && (message.pending || message.editedAt !== undefined) && (
+        <div className="text-muted mt-0.5 flex items-center justify-end gap-1.5 font-mono text-[10px]">
+          {message.pending && (
+            <span
+              title="Waiting to send"
+              className="flex items-center gap-1"
+              data-testid="chat-pending"
+            >
+              <Codicon name="loading" className="codicon-modifier-spin text-[11px]!" />
+              sending…
+            </span>
           )}
-        >
-          <ActionButton
-            icon="copy"
-            label="Copy message"
-            onClick={() => {
-              void copyWithToast(message.text, 'Message copied')
-            }}
-          />
-          {canOpenAsTab && (
-            <ActionButton
-              icon="go-to-file"
-              label="Open as new tab"
-              onClick={() => {
-                openMessageAsTab(message.text, message.authorName)
-              }}
-            />
-          )}
-          {canEdit && (
-            <ActionButton
-              icon="edit"
-              label="Edit"
-              onClick={() => {
-                setEditing(true)
-              }}
-            />
-          )}
-          {canDelete && (
-            <ActionButton
-              icon={confirmDelete ? 'check' : 'trash'}
-              label={confirmDelete ? 'Click again to delete' : 'Delete'}
-              danger={confirmDelete}
-              onClick={onDelete}
-            />
-          )}
+          {message.editedAt !== undefined && <span data-testid="chat-edited">(edited)</span>}
         </div>
+      )}
+    </div>
+  )
+
+  const actions = !message.deleted && !editing && (
+    <div
+      className={cn(
+        'bg-widget border-widget-border z-10 flex items-center gap-0.5 rounded-[4px] border p-0.5 shadow-md',
+        // Floats on the empty side of the row; on touch screens it sits under the bubble.
+        'absolute',
+        showHeader ? 'top-0' : '-top-3',
+        isOwn ? 'left-0' : 'right-0',
+        'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100',
+        // Touch: tapping the message (which focuses it) shows the actions under the bubble.
+        '[@media(pointer:coarse)]:static [@media(pointer:coarse)]:mt-1 [@media(pointer:coarse)]:hidden [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:group-focus-within:flex',
+        confirmDelete && 'opacity-100 [@media(pointer:coarse)]:flex',
+      )}
+    >
+      <ActionButton
+        icon="copy"
+        label="Copy message"
+        onClick={() => {
+          void copyWithToast(message.text, 'Message copied')
+        }}
+      />
+      {canOpenAsTab && (
+        <ActionButton
+          icon="go-to-file"
+          label="Open as new tab"
+          onClick={() => {
+            openMessageAsTab(message.text, message.authorName)
+          }}
+        />
+      )}
+      {canEdit && (
+        <ActionButton
+          icon="edit"
+          label="Edit"
+          onClick={() => {
+            setEditing(true)
+          }}
+        />
+      )}
+      {canDelete && (
+        <ActionButton
+          icon={confirmDelete ? 'check' : 'trash'}
+          label={confirmDelete ? 'Click again to delete' : 'Delete'}
+          danger={confirmDelete}
+          onClick={onDelete}
+        />
+      )}
+    </div>
+  )
+
+  return (
+    <li
+      // tabIndex -1: a tap focuses the message (revealing its actions) without adding tab stops.
+      tabIndex={-1}
+      className={cn('group flex gap-2 px-3 outline-none', showHeader ? 'pt-3' : 'pt-1')}
+      data-testid="chat-message"
+      data-message-id={message.id}
+      data-own={isOwn ? 'true' : undefined}
+    >
+      {isOwn ? (
+        <div className="relative flex min-w-0 flex-1 flex-col items-end pl-[12%]">
+          {header}
+          {bubble}
+          {actions}
+        </div>
+      ) : (
+        <>
+          <div className="w-6 shrink-0 pt-0.5">
+            {showHeader && <Avatar name={message.authorName} color={accent} />}
+          </div>
+          <div className="relative flex min-w-0 flex-1 flex-col items-start pr-[8%]">
+            {header}
+            {bubble}
+            {actions}
+          </div>
+        </>
       )}
     </li>
   )

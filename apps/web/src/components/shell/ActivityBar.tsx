@@ -2,8 +2,10 @@ import { useNavigate } from 'react-router'
 import { Codicon } from '@/components/Codicon'
 import { Tooltip } from '@/components/ui/tooltip'
 import { leaveRoom } from '@/lib/session'
+import { isMacPlatform, shortcutLabel } from '@/lib/shortcuts'
 import { cn } from '@/lib/utils'
 import { useRoom } from '@/store/room'
+import { useTerminal } from '@/store/terminal'
 import { setShareOpen, type SideView } from '@/store/ui'
 import { ExportMenu } from './ExportMenu'
 
@@ -58,13 +60,18 @@ export function ActivityBar({
   chatOpen,
   onSelectView,
   onToggleChat,
+  terminalOpen,
+  onToggleTerminal,
 }: {
   view: SideView | null
   chatOpen: boolean
   onSelectView: (v: SideView) => void
   onToggleChat: () => void
+  terminalOpen: boolean
+  onToggleTerminal: () => void
 }) {
   const navigate = useNavigate()
+  const terminalCount = useTerminal((s) => s.groups.reduce((n, g) => n + g.panes.length, 0))
   const waitingCount = useRoom((s) => (s.info?.viewerRole === 'host' ? s.joinRequests.length : 0))
 
   return (
@@ -94,6 +101,14 @@ export function ActivityBar({
           label={chatOpen ? 'Hide chat' : 'Show chat'}
           active={chatOpen}
           onClick={onToggleChat}
+        />
+        <ActivityButton
+          icon="terminal"
+          label={`${terminalOpen ? 'Hide' : 'Show'} terminal (${shortcutLabel('toggleTerminal', isMacPlatform())})`}
+          testId="activity-terminal"
+          active={terminalOpen}
+          badge={terminalCount > 1 ? terminalCount : 0}
+          onClick={onToggleTerminal}
         />
         <ActivityButton
           icon="live-share"

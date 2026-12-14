@@ -88,8 +88,13 @@ export async function typeInEditor(page: Page, text: string): Promise<void> {
   await page.keyboard.type(text)
 }
 
-export async function newTab(page: Page): Promise<void> {
+/** Opens a tab through the + button, which asks for a name first (`Untitled-N` by default). */
+export async function newTab(page: Page, name?: string): Promise<void> {
+  const count = await page.getByTestId('editor-tab').count()
   await page.getByRole('button', { name: 'New tab' }).first().click()
-  await expect(page.getByTestId('editor-tab')).not.toHaveCount(0)
+  const input = page.getByLabel('New file name')
+  await input.fill(name ?? `Untitled-${String(count + 1)}`)
+  await input.press('Enter')
+  await expect(page.getByTestId('editor-tab')).toHaveCount(count + 1)
   await waitForEditor(page)
 }

@@ -67,6 +67,33 @@ describe('matchShortcut', () => {
     ).toBeNull()
   })
 
+  it('toggles the terminal with Ctrl+` on every platform', () => {
+    expect(matchShortcut(key({ key: '`', code: 'Backquote', ctrlKey: true }), false)).toEqual({
+      id: 'toggleTerminal',
+    })
+    expect(matchShortcut(key({ key: '`', code: 'Backquote', ctrlKey: true }), true)).toEqual({
+      id: 'toggleTerminal',
+    })
+    // Layouts where the key types another character still match by position.
+    expect(matchShortcut(key({ key: '²', code: 'Backquote', ctrlKey: true }), false)).toEqual({
+      id: 'toggleTerminal',
+    })
+    expect(matchShortcut(key({ key: '`', code: 'Backquote', metaKey: true }), true)).toBeNull()
+    expect(matchShortcut(key({ key: '`', code: 'Backquote' }), false)).toBeNull()
+  })
+
+  it('opens a new terminal with Ctrl+Shift+`', () => {
+    expect(
+      matchShortcut(key({ key: '~', code: 'Backquote', ctrlKey: true, shiftKey: true }), false),
+    ).toEqual({ id: 'newTerminal' })
+    expect(
+      matchShortcut(key({ key: '~', code: 'Backquote', ctrlKey: true, shiftKey: true }), true),
+    ).toEqual({ id: 'newTerminal' })
+    expect(
+      matchShortcut(key({ key: '~', code: 'Backquote', ctrlKey: true, altKey: true }), false),
+    ).toBeNull()
+  })
+
   it('ignores ordinary typing', () => {
     expect(matchShortcut(key({ key: 'a', code: 'KeyA' }), false)).toBeNull()
     expect(matchShortcut(key({ key: 'Enter', code: 'Enter', ctrlKey: true }), false)).toBeNull()

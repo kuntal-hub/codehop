@@ -3,7 +3,7 @@ import { MonacoBinding } from 'y-monaco'
 import type { Awareness } from 'y-protocols/awareness'
 import { cssString, readPresenceUser } from '@/lib/collab/presence'
 import { setActiveEditor } from '@/lib/editor/activeEditor'
-import { monaco } from '@/lib/editor/monaco'
+import { createTabModel, monaco } from '@/lib/editor/monaco'
 import type { EditorProps } from './editorProps'
 
 /** Per-tab scroll position, cursor and folding, kept while switching tabs. */
@@ -48,12 +48,13 @@ export default function MonacoEditor({
   const host = useRef<HTMLDivElement>(null)
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
 
-  // Create the editor once per opened copy of the tab. Language, read-only and theme are applied by
-  // the effects below, which run right after this one on mount.
+  // Create the editor once per opened copy of the tab, and again when its language changes: the
+  // TypeScript service reads the file type from the model's name, which can't change. Read-only and
+  // theme are applied by the effects below, which run right after this one.
   useEffect(() => {
     const el = host.current
     if (!el) return
-    const model = monaco.editor.createModel('', 'plaintext')
+    const model = createTabModel(tabDoc.tabId, language)
     const editor = monaco.editor.create(el, {
       model,
       readOnly: true,
@@ -68,6 +69,8 @@ export default function MonacoEditor({
       wordWrap: 'off',
       fixedOverflowWidgets: true,
       padding: { top: 6 },
+      // Typing a snippet's name (`for`, `def`, `main`…) and pressing Tab expands it.
+      tabCompletion: 'on',
     })
     const binding = new MonacoBinding(tabDoc.text, model, new Set([editor]), tabDoc.awareness)
     const saved = viewStates.get(tabDoc.tabId)
@@ -75,11 +78,18 @@ export default function MonacoEditor({
     const stopStyles = remoteCursorStyles(tabDoc.awareness)
     editorRef.current = editor
     setActiveEditor({
+      tabId: tabDoc.tabId,
       getSelectedText: () => {
         const selection = editor.getSelection()
         return selection ? model.getValueInRange(selection) : ''
       },
       focus: () => {
+        editor.focus()
+      },
+      lineCount: () => model.getLineCount(),
+      revealLine: (line) => {
+        editor.setPosition({ lineNumber: line, column: 1 })
+        editor.revealLineInCenter(line)
         editor.focus()
       },
     })
@@ -92,20 +102,15 @@ export default function MonacoEditor({
       model.dispose()
       editorRef.current = null
     }
-  }, [tabDoc])
-
-  useEffect(() => {
-    const model = editorRef.current?.getModel()
-    if (model) monaco.editor.setModelLanguage(model, language)
   }, [tabDoc, language])
 
   useEffect(() => {
     editorRef.current?.updateOptions({ readOnly, readOnlyMessage: { value: readOnlyMessage } })
-  }, [tabDoc, readOnly, readOnlyMessage])
+  }, [tabDoc, language, readOnly, readOnlyMessage])
 
   useEffect(() => {
     monaco.editor.setTheme(theme === 'dark' ? 'vs-dark' : 'vs')
   }, [theme])
 
-  return <div ref={host} className="absolute inset-0" data-testid="monaco-editor" />
+  return <div ref={host} className="monaco-host absolute inset-0" data-testid="monaco-editor" />
 }

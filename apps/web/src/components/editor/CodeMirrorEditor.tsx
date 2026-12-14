@@ -36,11 +36,21 @@ export default function CodeMirrorEditor({ tabDoc, language, readOnly, theme }: 
     })
     viewRef.current = view
     setActiveEditor({
+      tabId: tabDoc.tabId,
       getSelectedText: () => {
         const { from, to } = view.state.selection.main
         return view.state.sliceDoc(from, to)
       },
       focus: () => {
+        view.focus()
+      },
+      lineCount: () => view.state.doc.lines,
+      revealLine: (line) => {
+        const pos = view.state.doc.line(Math.min(line, view.state.doc.lines)).from
+        view.dispatch({
+          selection: { anchor: pos },
+          effects: EditorView.scrollIntoView(pos, { y: 'center' }),
+        })
         view.focus()
       },
     })

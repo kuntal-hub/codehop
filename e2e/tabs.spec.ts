@@ -66,6 +66,13 @@ test('tabs can be renamed, re-languaged and closed', async ({ browser }) => {
   await ben.getByTestId('tab-language').click()
   await ben.getByRole('menuitem', { name: 'Python' }).click()
   await expect(ana.getByTestId('tab-language')).toHaveText('Python')
+  // The extension follows the language.
+  await expect(ana.getByTestId('editor-tab-title')).toHaveText('query.py')
+
+  await ana.getByTestId('editor-tab-title').dblclick()
+  await ana.getByLabel('Tab name').fill('query.sql')
+  await ana.getByLabel('Tab name').press('Enter')
+  await expect(ben.getByTestId('tab-language')).toHaveText('SQL')
 
   // Only the owner or host can close: Ben has no close button.
   await expect(ben.getByRole('button', { name: 'Close query.sql' })).toHaveCount(0)
@@ -73,6 +80,52 @@ test('tabs can be renamed, re-languaged and closed', async ({ browser }) => {
   await ana.getByRole('button', { name: 'Close tab' }).click()
   await expect(ben.getByTestId('editor-tab')).toHaveCount(0)
   await expect(ana.getByTestId('editor-tab')).toHaveCount(0)
+})
+
+test('new files are named first; the language follows the extension and back', async ({
+  browser,
+}) => {
+  const { ana, ben } = await twoPeople(browser)
+
+  // Explorer: New File, type a name with an extension, Enter.
+  await ana.getByTestId('explorer-new-file').click()
+  await ana.getByLabel('New file name').fill('index.js')
+  await ana.getByLabel('New file name').press('Enter')
+  await expect(ben.getByTestId('editor-tab-title')).toHaveText('index.js')
+  await expect(ben.getByTestId('tab-language')).toHaveText('JavaScript')
+  await expect(ana.getByTestId('explorer-tabs')).toContainText('index.js')
+  // The new file's editor has the focus, as in VS Code.
+  await waitForEditor(ana)
+  await ana.keyboard.type('let a = 1')
+  await expect.poll(() => editorText(ben)).toBe('let a = 1')
+
+  // The + button asks for a name too. A taken name is refused (case-insensitively).
+  await ana.getByRole('button', { name: 'New tab' }).click()
+  await ana.getByLabel('New file name').fill('INDEX.JS')
+  await ana.getByLabel('New file name').press('Enter')
+  await expect(ana.getByTestId('new-file-error')).toContainText('already exists')
+  await ana.getByLabel('New file name').press('Escape')
+  await expect(ana.getByLabel('New file name')).toHaveCount(0)
+  await expect(ana.getByTestId('editor-tab')).toHaveCount(1)
+
+  // An empty name and a click elsewhere: nothing is created.
+  await ana.getByRole('button', { name: 'New tab' }).click()
+  await ana.getByTestId('editor-pane').click()
+  await expect(ana.getByLabel('New file name')).toHaveCount(0)
+  await expect(ana.getByTestId('editor-tab')).toHaveCount(1)
+
+  await newTab(ana, 'App.tsx')
+  await expect(ben.getByTestId('editor-tab')).toHaveCount(2)
+  await expect(ana.getByTestId('tab-language')).toHaveText('TypeScript')
+
+  // Picking a language changes the extension, keeping JSX's x between JS and TS.
+  await ana.getByTestId('tab-language').click()
+  await ana.getByRole('menuitem', { name: 'JavaScript' }).click()
+  await expect(ben.getByTestId('editor-tab-title').last()).toHaveText('App.jsx')
+  await ana.getByTestId('tab-language').click()
+  await ana.getByRole('menuitem', { name: 'Python' }).click()
+  await expect(ben.getByTestId('editor-tab-title').last()).toHaveText('App.py')
+  await expect(ana.getByTestId('status-language')).toHaveText('Python')
 })
 
 test('a chat message can be opened as a new tab, and a selection sent back', async ({

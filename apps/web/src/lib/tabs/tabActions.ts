@@ -2,6 +2,7 @@ import {
   LIMITS,
   TAB_LANGUAGES,
   fileNameForTab,
+  retitleForLanguage,
   tabLanguageFromFileName,
   tabLanguageFromHint,
   tabTitleSchema,
@@ -15,8 +16,17 @@ import { toast } from 'sonner'
 import { useConnection } from '@/store/connection'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
-import { neighbourAfterClose, nextUntitled, uniqueTitle, upsertTab, useTabs } from '@/store/tabs'
+import {
+  neighbourAfterClose,
+  newFileNameError,
+  nextUntitled,
+  uniqueTitle,
+  upsertTab,
+  useTabs,
+  type NewFilePlace,
+} from '@/store/tabs'
 import { copyWithToast } from '../clipboard'
+import { revealWhenReady } from '../editor/activeEditor'
 import type { CollabManager, RejectReason } from '../collab/collab'
 import { control } from '../connection'
 import { loadRoomSession } from '../identity'
@@ -24,6 +34,8 @@ import { loadRoomSession } from '../identity'
 const ulid = monotonicFactory()
 /** Tabs this browser asked to create: they become active when the server confirms them. */
 const pendingCreates = new Set<string>()
+/** Tabs named in the name box: their editor takes the focus when it opens. */
+const focusOnCreate = new Set<string>()
 
 /*
  * The collab layer (Yjs + Hocuspocus provider) is only needed inside a room, so it is loaded on
@@ -106,6 +118,7 @@ export function onTabCreated(tab: TabMeta): void {
     activeId: pendingCreates.delete(tab.id) || s.activeId === null ? tab.id : s.activeId,
   }))
   syncCollab()
+  if (focusOnCreate.delete(tab.id)) revealWhenReady(tab.id, 1)
 }
 
 export function onTabUpdated(tab: TabMeta): void {
@@ -122,8 +135,9 @@ export function onTabClosed(id: string): void {
 
 export function resetTabs(): void {
   pendingCreates.clear()
+  focusOnCreate.clear()
   pendingFills.clear()
-  useTabs.setState({ tabs: [], activeId: null })
+  useTabs.setState({ tabs: [], activeId: null, newFileIn: null })
   collab?.leave()
 }
 
@@ -157,18 +171,19 @@ export function canCreateTab(): boolean {
   return useTabs.getState().tabs.length < LIMITS.maxTabs
 }
 
+/** Asks the server for a new tab; returns its id, or null if it wasn't sent. */
 export function createTab(
   opts: { title?: string; language?: TabLanguage; content?: string } = {},
-): void {
+): string | null {
   const { tabs } = useTabs.getState()
   if (!canCreateTab()) {
     toast.error(`A room can have at most ${String(LIMITS.maxTabs)} tabs.`)
-    return
+    return null
   }
   const title = opts.title ?? nextUntitled(tabs)
   const language = opts.language ?? tabLanguageFromFileName(title) ?? 'plaintext'
   const id = ulid()
-  sendWhenConnected(() => {
+  const sent = sendWhenConnected(() => {
     pendingCreates.add(id)
     control.send({
       type: 'tab:create',
@@ -178,6 +193,7 @@ export function createTab(
       ...(opts.content !== undefined ? { content: opts.content } : {}),
     })
   })
+  return sent ? id : null
 }
 
 /**
@@ -232,11 +248,42 @@ export function renameTab(tab: TabMeta, title: string): void {
   })
 }
 
+/** Picking a language also changes the file extension (`index.js` → TypeScript → `index.ts`). */
 export function setTabLanguage(tab: TabMeta, language: TabLanguage): void {
   if (language === tab.language) return
+  const title = retitleForLanguage(tab.title, language, LIMITS.maxTabTitleLength)
   sendWhenConnected(() => {
-    control.send({ type: 'tab:update-meta', id: tab.id, language })
+    control.send({
+      type: 'tab:update-meta',
+      id: tab.id,
+      language,
+      ...(title !== tab.title ? { title } : {}),
+    })
   })
+}
+
+/** Opens the "new file" name box, in the explorer's tab list or at the end of the tab strip. */
+export function startNewFile(where: NewFilePlace = 'tabs'): void {
+  if (!canCreateTab()) {
+    toast.error(`A room can have at most ${String(LIMITS.maxTabs)} tabs.`)
+    return
+  }
+  useTabs.setState({ newFileIn: where })
+}
+
+export function cancelNewFile(): void {
+  useTabs.setState({ newFileIn: null })
+}
+
+/**
+ * Creates a tab from the name box; the language comes from the extension. As in VS Code, the new
+ * file's editor takes the focus once it opens.
+ */
+export function createNamedTab(name: string): boolean {
+  if (newFileNameError(name, useTabs.getState().tabs) !== null) return false
+  const id = createTab({ title: name.trim() })
+  if (id !== null) focusOnCreate.add(id)
+  return true
 }
 
 export function closeTab(tab: TabMeta): void {

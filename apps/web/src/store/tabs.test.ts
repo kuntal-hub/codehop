@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { TabMeta } from '@codeshare/shared'
+import { LIMITS, type TabMeta } from '@codeshare/shared'
 import { tabPermissions } from '@/lib/tabs/permissions'
-import { neighbourAfterClose, nextUntitled, uniqueTitle, upsertTab } from './tabs'
+import { neighbourAfterClose, newFileNameError, nextUntitled, uniqueTitle, upsertTab } from './tabs'
 
 const OWNER = 'ownerownerowner1'
 const HOST = 'hosthosthosthost'
@@ -34,6 +34,21 @@ describe('tab list helpers', () => {
     expect(uniqueTitle([tab('x', 1, { title: 'Ana-snippet.py' })], 'Ana-snippet', 'py')).toBe(
       'Ana-snippet-2.py',
     )
+  })
+
+  it('checks a new file name like VS Code does', () => {
+    const tabs = [tab('x', 1, { title: 'index.js' })]
+    expect(newFileNameError('app.ts', tabs)).toBeNull()
+    expect(newFileNameError('  notes  ', tabs)).toBeNull()
+    expect(newFileNameError('', tabs)).toBe('A file name must be provided.')
+    expect(newFileNameError('   ', tabs)).toBe('A file name must be provided.')
+    expect(newFileNameError('Index.JS', tabs)).toBe(
+      'A file Index.JS already exists. Please choose a different name.',
+    )
+    expect(newFileNameError('src/app.ts', tabs)).toMatch(/Folders aren't supported/)
+    expect(newFileNameError('..', tabs)).toMatch(/not valid/)
+    expect(newFileNameError('a\u0007b', tabs)).toMatch(/not valid/)
+    expect(newFileNameError('a'.repeat(LIMITS.maxTabTitleLength + 1), tabs)).toMatch(/at most/)
   })
 })
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { ChatPanel } from '@/components/chat/ChatPanel'
 import { Codicon } from '@/components/Codicon'
@@ -10,11 +10,21 @@ import { cn } from '@/lib/utils'
 import { useChat } from '@/store/chat'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
-import { focusChatInput, registerShell, setShareOpen, type MobileView } from '@/store/ui'
+import { requestTerminalFocus } from '@/store/terminal'
+import {
+  focusChatInput,
+  registerShell,
+  setShareOpen,
+  setTerminalShown,
+  shell,
+  type MobileView,
+} from '@/store/ui'
 import { ExplorerView } from './ExplorerView'
 import { PeopleView } from './PeopleView'
 import { RoomStatusBar } from './RoomStatusBar'
 import { SettingsView } from './SettingsView'
+
+const TerminalPanel = lazy(() => import('@/components/terminal/TerminalPanel'))
 
 /**
  * Keeps `--app-height` equal to the visible viewport, so the chat input stays above the on-screen
@@ -159,6 +169,15 @@ function MoreView() {
             <p className="text-muted px-5 pb-2 text-xs">{EXPORT_POLICY_NOTE}</p>
           </>
         )}
+        <MoreRow
+          icon="terminal"
+          testId="more-terminal"
+          onClick={() => {
+            shell.toggleTerminal(true)
+          }}
+        >
+          Terminal
+        </MoreRow>
         <MoreRow icon="color-mode" onClick={toggleTheme}>
           Switch to {theme === 'dark' ? 'light' : 'dark'} theme
         </MoreRow>
@@ -182,6 +201,9 @@ function MoreView() {
 /** Phones and small tablets (< 900 px): one view at a time with a bottom bar (§12). */
 export function MobileShell() {
   const [view, setView] = useState<MobileView>('code')
+  // The terminal's code loads the first time it opens, then it stays mounted (keeps its input).
+  const [terminalLoaded, setTerminalLoaded] = useState(false)
+  if (view === 'terminal' && !terminalLoaded) setTerminalLoaded(true)
   const unread = useUnreadChat(view === 'chat')
   const waiting = useRoom((s) => (s.info?.viewerRole === 'host' ? s.joinRequests.length : 0))
   useVisualViewportHeight()
@@ -202,7 +224,25 @@ export function MobileShell() {
           setView('chat')
           focusChatInput()
         },
+        toggleTerminal: (open) => {
+          setView((v) => {
+            const next = open ?? v !== 'terminal'
+            if (next) return 'terminal'
+            return v === 'terminal' ? 'code' : v
+          })
+          requestTerminalFocus()
+        },
       }),
+    [],
+  )
+
+  useEffect(() => {
+    setTerminalShown(view === 'terminal')
+  }, [view])
+  useEffect(
+    () => () => {
+      setTerminalShown(false)
+    },
     [],
   )
 
@@ -228,6 +268,18 @@ export function MobileShell() {
           </div>,
         )}
         {pane('more', <MoreView />)}
+        {terminalLoaded &&
+          pane(
+            'terminal',
+            <Suspense fallback={<div className="bg-editor h-full" />}>
+              <TerminalPanel
+                shown={view === 'terminal'}
+                onClose={() => {
+                  setView('code')
+                }}
+              />
+            </Suspense>,
+          )}
       </div>
       <RoomStatusBar />
       <nav

@@ -7,6 +7,7 @@ import type { Extension } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
 import type { TabLanguage } from '@codeshare/shared'
+import { completionsFor } from './codemirrorCompletions'
 
 /** Language support, imported on first use. */
 const LANGUAGES: Record<TabLanguage, () => Promise<Extension>> = {
@@ -40,8 +41,10 @@ const LANGUAGES: Record<TabLanguage, () => Promise<Extension>> = {
     StreamLanguage.define((await import('@codemirror/legacy-modes/mode/shell')).shell),
 }
 
-export function loadLanguage(language: TabLanguage): Promise<Extension> {
-  return LANGUAGES[language]().catch(() => [])
+/** Language support plus our keyword/snippet/word suggestions where the package has none. */
+export async function loadLanguage(language: TabLanguage): Promise<Extension> {
+  const support = await LANGUAGES[language]().catch(() => [])
+  return [support, completionsFor(language)]
 }
 
 const highlight = HighlightStyle.define([
