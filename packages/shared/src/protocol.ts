@@ -138,6 +138,25 @@ export const MAX_BLOCKED = 200
 export const MAX_KNOWN_MEMBERS = 200
 /** Deleted message ids kept beyond the message window, so restores can't resurrect them. */
 export const MAX_TOMBSTONES = 1000
+/** "Your people": at most this many are remembered, and followed for presence. */
+export const MAX_PEOPLE = 200
+
+// ---------------------------------------------------------------------------
+// Presence ("your people" who are online)
+// ---------------------------------------------------------------------------
+
+export const presenceStatusSchema = z.enum(['offline', 'online', 'in-room'])
+
+/**
+ * How one of your people looks to you. Anyone who isn't visible to you (offline, "Appear
+ * offline", or not following you back) is simply `offline`, with no name.
+ */
+export const presenceEntrySchema = z.strictObject({
+  publicId: publicIdSchema,
+  status: presenceStatusSchema,
+  /** Their current display name (only when not offline). */
+  name: z.string().max(LIMITS.maxNameLength).optional(),
+})
 
 // ---------------------------------------------------------------------------
 // Views (what the server sends about a room). Non-host views are strict objects
@@ -308,6 +327,15 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('room:leave') }),
   z.object({ type: z.literal('heartbeat') }),
   z.object({ type: z.literal('me:rename'), name: displayNameSchema }),
+  /**
+   * The people this connection follows (replaces the previous list), and whether it may be seen
+   * by them. Someone appears online to you only if you follow each other.
+   */
+  z.object({
+    type: z.literal('presence:sync'),
+    people: z.array(publicIdSchema).max(MAX_PEOPLE),
+    visible: z.boolean(),
+  }),
   z.object({
     type: z.literal('chat:send'),
     id: ulidSchema,
@@ -412,6 +440,14 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   /** Title, language or lock changed. */
   z.object({ type: z.literal('tab:updated'), tab: tabMetaSchema }),
   z.object({ type: z.literal('tab:closed'), id: ulidSchema }),
+  /**
+   * After `presence:sync`: everyone followed. Afterwards: only the people whose status or name
+   * changed.
+   */
+  z.object({
+    type: z.literal('presence:update'),
+    people: z.array(presenceEntrySchema).max(MAX_PEOPLE),
+  }),
 ])
 
 // ---------------------------------------------------------------------------
@@ -433,6 +469,8 @@ export type JoinMode = z.infer<typeof joinModeSchema>
 export type ExportPolicy = z.infer<typeof exportPolicySchema>
 export type Role = z.infer<typeof roleSchema>
 export type PublicId = z.infer<typeof publicIdSchema>
+export type PresenceStatus = z.infer<typeof presenceStatusSchema>
+export type PresenceEntry = z.infer<typeof presenceEntrySchema>
 export type MemberView = z.infer<typeof memberViewSchema>
 export type HostMemberView = z.infer<typeof hostMemberViewSchema>
 export type RoomView = z.infer<typeof roomViewSchema>

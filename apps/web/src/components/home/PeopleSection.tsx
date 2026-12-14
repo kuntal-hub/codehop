@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import type { PresenceStatus } from '@codeshare/shared'
+import { useMemo, useState } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -11,22 +12,58 @@ import {
   usePeople,
 } from '@/store/people'
 import { lastTogetherLabel, type Person } from '@/store/peopleModel'
+import { usePrefs } from '@/store/prefs'
+import { usePresence } from '@/store/presence'
+import { cn } from '@/lib/utils'
+
+const STATUS_LABEL: Record<PresenceStatus, string> = {
+  online: 'Online',
+  'in-room': 'In a room',
+  offline: 'Offline',
+}
+
+/** Status dot; `undefined` = not known yet (not connected). */
+function StatusDot({ status }: { status: PresenceStatus | undefined }) {
+  return (
+    <span
+      className={cn(
+        'size-2 shrink-0 rounded-full',
+        status === 'online' || status === 'in-room'
+          ? 'bg-success'
+          : status === 'offline'
+            ? 'border-muted border'
+            : 'bg-muted/40',
+      )}
+      aria-hidden
+    />
+  )
+}
 
 function relationLabel(p: Person): string {
   if (p.hostedMe && p.joinedMine) return 'You’ve hosted each other'
   return p.hostedMe ? 'Hosted a room you joined' : 'Joined your room'
 }
 
-function PersonRow({ person }: { person: Person }) {
+function PersonRow({ person, status }: { person: Person; status: PresenceStatus | undefined }) {
   return (
     <li
       className="group hover:bg-list-hover flex items-center gap-2 rounded-[3px] px-2 py-1"
       data-testid="person-row"
     >
-      <Codicon name="person" className="text-muted shrink-0" />
+      <StatusDot status={status} />
       <div className="min-w-0 flex-1">
-        <div className="text-fg-strong truncate" data-testid="person-name">
-          {person.name}
+        <div className="flex items-center gap-2">
+          <span className="text-fg-strong truncate" data-testid="person-name">
+            {person.name}
+          </span>
+          {status !== undefined && (
+            <span
+              className={cn('shrink-0 text-xs', status === 'offline' ? 'text-muted' : 'text-fg')}
+              data-testid="person-status"
+            >
+              {STATUS_LABEL[status]}
+            </span>
+          )}
         </div>
         <div className="text-muted truncate text-xs">
           {relationLabel(person)} · {lastTogetherLabel(person.lastTogether)}
@@ -68,8 +105,21 @@ function PersonRow({ person }: { person: Person }) {
 export function PeopleSection() {
   const people = usePeople((s) => s.people)
   const blocked = usePeople((s) => s.blocked)
+  const presence = usePresence((s) => s.byId)
+  const appearOffline = usePrefs((s) => s.appearOffline)
+  const setAppearOffline = usePrefs((s) => s.setAppearOffline)
   const [showBlocked, setShowBlocked] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
+
+  // Online people first; otherwise most recently met first (the stored order).
+  const { sorted, onlineCount } = useMemo(() => {
+    const isOn = (p: Person) => {
+      const s = presence[p.publicId]?.status
+      return s === 'online' || s === 'in-room'
+    }
+    const on = people.filter(isOn)
+    return { sorted: [...on, ...people.filter((p) => !isOn(p))], onlineCount: on.length }
+  }, [people, presence])
 
   return (
     <section
@@ -80,6 +130,11 @@ export function PeopleSection() {
       <div className="flex items-center justify-between gap-2">
         <h2 id="people-title" className="section-title">
           Your people
+          {onlineCount > 0 && (
+            <span className="text-muted ml-2 font-normal normal-case" data-testid="people-online">
+              {onlineCount} online
+            </span>
+          )}
         </h2>
         {people.length > 0 && (
           <button
@@ -100,8 +155,8 @@ export function PeopleSection() {
         </p>
       ) : (
         <ul className="-mx-2 max-h-72 overflow-y-auto" aria-label="Your people">
-          {people.map((p) => (
-            <PersonRow key={p.publicId} person={p} />
+          {sorted.map((p) => (
+            <PersonRow key={p.publicId} person={p} status={presence[p.publicId]?.status} />
           ))}
         </ul>
       )}
@@ -143,9 +198,26 @@ export function PeopleSection() {
         </div>
       )}
 
+      <label className="text-fg flex items-center gap-2 text-xs">
+        <input
+          type="checkbox"
+          data-testid="appear-offline"
+          checked={appearOffline}
+          onChange={(e) => {
+            setAppearOffline(e.target.checked)
+          }}
+        />
+        Appear offline
+        <span className="text-muted">
+          {appearOffline
+            ? '(your people can’t see that you’re online)'
+            : '(your people see when you’re online)'}
+        </span>
+      </label>
+
       <p className="text-muted text-[11px]">
         Kept in this browser only. Someone you haven&apos;t shared a room with for 90 days is
-        forgotten.
+        forgotten. You see each other online only if you both have each other here.
       </p>
 
       <ConfirmDialog

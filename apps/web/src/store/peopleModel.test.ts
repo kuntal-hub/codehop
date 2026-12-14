@@ -10,6 +10,7 @@ import {
   prunePeople,
   recordMeetings,
   removePerson,
+  renamePersonIn,
   serializePeople,
   TOUCH_INTERVAL_MS,
   unblockPerson,
@@ -64,6 +65,16 @@ describe('recordMeetings', () => {
 })
 
 describe('forget, block, unblock, prune', () => {
+  it('rename updates a known person only', () => {
+    const d = recordMeetings(EMPTY_PEOPLE, [meet(1)], 1)
+    expect(renamePersonIn(d, pid(1), 'P1')).toBe(d)
+    expect(renamePersonIn(d, pid(9), 'X')).toBe(d)
+    expect(renamePersonIn(d, pid(1), 'New').people[0]).toMatchObject({
+      name: 'New',
+      lastTogether: 1,
+    })
+  })
+
   it('forget removes one person', () => {
     const d = recordMeetings(EMPTY_PEOPLE, [meet(1), meet(2)], 1)
     expect(removePerson(d, pid(1)).people.map((p) => p.publicId)).toEqual([pid(2)])

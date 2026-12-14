@@ -29,6 +29,7 @@ import { canExportNow, collectExport } from './export/exportRoom'
 import { control } from './connection'
 import { clearRoomSession, loadRoomSession, saveRoomSession } from './identity'
 import { startLifecycle } from './lifecycle'
+import { onPresenceUpdate, startPresence, syncPresence } from './presence'
 import { batchBySize, buildSnapshot, chatBatches } from './restore'
 import {
   onNameChanged,
@@ -69,6 +70,7 @@ export function startSession(): void {
     }))
   })
   control.onMessage(handleMessage)
+  startPresence()
   control.start()
   startLifecycle()
 }
@@ -259,6 +261,7 @@ function handleMessage(msg: ServerMessage): void {
         restoreWindowSec: msg.restoreWindowSec,
         publicId: msg.publicId,
       })
+      syncPresence(true)
       const { info } = useRoom.getState()
       const restarted = previousBoot !== null && previousBoot !== msg.bootId
       if (info && (restarted || restoringCode === info.code)) {
@@ -362,6 +365,9 @@ function handleMessage(msg: ServerMessage): void {
       return
     case 'tab:closed':
       onTabClosed(msg.id)
+      return
+    case 'presence:update':
+      onPresenceUpdate(msg.people)
       return
 
     // --- ask to join (§5) ---

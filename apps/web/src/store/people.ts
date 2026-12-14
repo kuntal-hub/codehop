@@ -8,6 +8,7 @@ import {
   prunePeople,
   recordMeetings,
   removePerson,
+  renamePersonIn,
   serializePeople,
   unblockPerson,
   type Meeting,
@@ -43,6 +44,12 @@ if (typeof window !== 'undefined') {
 export function rememberMeetings(meetings: Meeting[]): void {
   if (meetings.length === 0) return
   update((data) => recordMeetings(data, meetings, Date.now()))
+}
+
+export function renamePerson(publicId: string, name: string): void {
+  // Most updates carry the name we already have: skip the storage round-trip then.
+  if (usePeople.getState().people.find((p) => p.publicId === publicId)?.name === name) return
+  update((data) => renamePersonIn(data, publicId, name))
 }
 
 export function forgetPerson(publicId: string): void {

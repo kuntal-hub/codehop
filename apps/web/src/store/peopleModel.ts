@@ -1,4 +1,4 @@
-import { LIMITS, publicIdSchema, type PublicId } from '@codeshare/shared'
+import { LIMITS, MAX_PEOPLE, publicIdSchema, type PublicId } from '@codeshare/shared'
 import { z } from 'zod'
 import type { MemberInfo, RoomInfo } from './roomModel'
 
@@ -8,8 +8,11 @@ import type { MemberInfo, RoomInfo } from './roomModel'
  * members of the same room never learn each other's public id.
  */
 
-/** At most this many people are remembered (the least recently met are dropped first). */
-export const PEOPLE_LIMIT = 200
+/**
+ * At most this many people are remembered (the least recently met are dropped first). The same
+ * bound as `presence:sync`, so the whole list can always be followed.
+ */
+export const PEOPLE_LIMIT = MAX_PEOPLE
 /** At most this many blocked people are remembered (the oldest blocks are dropped first). */
 export const BLOCKED_LIMIT = 200
 /** Someone you haven't shared a room with for this long is forgotten. */
@@ -151,6 +154,16 @@ export function recordMeetings(data: PeopleData, meetings: Meeting[], now: numbe
     ...data,
     people: [...people].sort((a, b) => b.lastTogether - a.lastTogether).slice(0, PEOPLE_LIMIT),
   }
+}
+
+/** Updates a remembered person's name (e.g. from presence). Unknown people are not added. */
+export function renamePersonIn(data: PeopleData, publicId: string, name: string): PeopleData {
+  const i = data.people.findIndex((p) => p.publicId === publicId)
+  const old = i >= 0 ? data.people[i] : undefined
+  if (old === undefined || old.name === name) return data
+  const people = data.people.slice()
+  people[i] = { ...old, name }
+  return { ...data, people }
 }
 
 export function removePerson(data: PeopleData, publicId: string): PeopleData {

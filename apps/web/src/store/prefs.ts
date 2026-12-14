@@ -24,9 +24,12 @@ interface PrefsState {
   theme: Theme
   /** Copy new messages from others to the clipboard (off by default). */
   autoCopy: boolean
+  /** Your people see you as offline (you still see them). Off by default. */
+  appearOffline: boolean
   setDisplayName: (name: string) => void
   toggleTheme: () => void
   setAutoCopy: (on: boolean) => void
+  setAppearOffline: (on: boolean) => void
 }
 
 export const usePrefs = create<PrefsState>((set, get) => ({
@@ -37,6 +40,11 @@ export const usePrefs = create<PrefsState>((set, get) => ({
   setAutoCopy: (on) => {
     local.set('autoCopy', on ? '1' : '0')
     set({ autoCopy: on })
+  },
+  appearOffline: local.get('appearOffline') === '1',
+  setAppearOffline: (on) => {
+    local.set('appearOffline', on ? '1' : '0')
+    set({ appearOffline: on })
   },
   setDisplayName: (name) => {
     saveDisplayName(name)

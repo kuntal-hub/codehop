@@ -341,6 +341,8 @@ export function SettingsView() {
   const toggleTheme = usePrefs((s) => s.toggleTheme)
   const autoCopy = usePrefs((s) => s.autoCopy)
   const setAutoCopy = usePrefs((s) => s.setAutoCopy)
+  const appearOffline = usePrefs((s) => s.appearOffline)
+  const setAppearOffline = usePrefs((s) => s.setAppearOffline)
 
   return (
     <div className="flex flex-col gap-4 pb-4">
@@ -353,6 +355,9 @@ export function SettingsView() {
         </Row>
         <Row label="Auto-copy new messages" htmlFor="setting-autocopy">
           <Toggle id="setting-autocopy" checked={autoCopy} onChange={setAutoCopy} />
+        </Row>
+        <Row label="Appear offline to your people" htmlFor="setting-appear-offline">
+          <Toggle id="setting-appear-offline" checked={appearOffline} onChange={setAppearOffline} />
         </Row>
       </section>
       <EditorSettingsSection />

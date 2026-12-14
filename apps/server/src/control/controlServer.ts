@@ -6,6 +6,7 @@ import type { ServerConfig } from '../config'
 import { derivePublicId } from '../crypto'
 import { deviceLabelFromUserAgent } from '../deviceLabel'
 import { getClientIp } from '../ip'
+import { PresenceService } from '../presence'
 import type { Logger } from '../log'
 import { RateLimiter } from '../rateLimit'
 import type { Result, RoomManager } from '../rooms/RoomManager'
@@ -38,6 +39,7 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
   const { config, rooms, tabs, logger } = deps
   const wss = new WebSocketServer({ noServer: true, maxPayload: config.maxPayloadBytes })
   const chat = new ChatService(rooms, deps.budget, logger)
+  const presence = new PresenceService(rooms)
 
   // Per-IP limiters (§5) shared by all sockets.
   const createLimiter = new RateLimiter(config.rateLimits.roomCreates)
@@ -85,6 +87,7 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
     const messageLimiter = new RateLimiter(config.rateLimits.socketMessages)
     const bulkLimiter = new RateLimiter(BULK_CHAT_LIMIT)
     const invalidLimiter = new RateLimiter(config.rateLimits.invalidMessages)
+    const presenceLimiter = new RateLimiter(PRESENCE_SYNC_LIMIT)
     let rateLimitNotified = false
     logger.event('control.open', { conn: conn.id, sockets: sockets.size })
 
@@ -123,8 +126,14 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
         return
       }
 
+      const msg = parsed.value
+      if (msg.type === 'presence:sync' && !presenceLimiter.tryHit('s')) {
+        conn.send(error('rate_limited', 'Too many presence updates.', msg.type))
+        return
+      }
+
       try {
-        handle(conn, parsed.value)
+        handle(conn, msg)
       } catch (err) {
         logger.event('control.handler_error', {
           conn: conn.id,
@@ -137,6 +146,8 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
 
     ws.on('close', () => {
       sockets.delete(ws)
+      // Presence first, so leaving the room doesn't briefly show "online" to others.
+      presence.disconnect(conn)
       rooms.disconnect(conn)
       logger.event('control.close', { conn: conn.id, sockets: sockets.size })
     })
@@ -216,6 +227,10 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
         return
       case 'me:rename':
         rooms.rename(conn, msg.name)
+        if (conn.publicId !== undefined) presence.refresh(conn.publicId)
+        return
+      case 'presence:sync':
+        presence.sync(conn, msg.people, msg.visible)
         return
       case 'chat:send':
         reply(conn, msg.type, chat.send(conn, msg.id, msg.text, msg.replyTo))
@@ -300,6 +315,9 @@ function error(
     ...(requestType !== undefined ? { requestType } : {}),
   }
 }
+
+/** `presence:sync` per socket: sent on connect and whenever the list or the switch changes. */
+const PRESENCE_SYNC_LIMIT = { limit: 20, windowMs: 60_000 }
 
 /** Frames of restored or imported chat history (500 messages of 100 KB need ~125 frames). */
 const BULK_CHAT_LIMIT = { limit: 150, windowMs: 60_000 }
