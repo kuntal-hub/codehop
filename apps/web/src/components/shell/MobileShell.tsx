@@ -4,6 +4,7 @@ import { Codicon } from '@/components/Codicon'
 import { EditorArea } from '@/components/editor/EditorArea'
 import { EXPORT_FORMATS, EXPORT_POLICY_NOTE, exportRoom } from '@/lib/export/exportRoom'
 import { useCanExport } from '@/lib/export/useCanExport'
+import { installApp, useInstall } from '@/lib/install'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/store/chat'
 import { usePrefs } from '@/store/prefs'
@@ -138,6 +139,7 @@ function MoreView() {
   const exportAllowed = useCanExport()
   const theme = usePrefs((s) => s.theme)
   const toggleTheme = usePrefs((s) => s.toggleTheme)
+  const installed = useInstall((s) => s.installed)
   return (
     <div className="bg-sidebar h-full overflow-y-auto pb-4" data-testid="mobile-more">
       <ExplorerView />
@@ -176,6 +178,11 @@ function MoreView() {
         >
           Terminal
         </MoreRow>
+        {!installed && (
+          <MoreRow icon="desktop-download" testId="more-install" onClick={() => void installApp()}>
+            Install app
+          </MoreRow>
+        )}
         <MoreRow icon="color-mode" onClick={toggleTheme}>
           Switch to {theme === 'dark' ? 'light' : 'dark'} theme
         </MoreRow>

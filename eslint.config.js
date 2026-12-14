@@ -45,6 +45,10 @@ export default defineConfig(
     languageOptions: { globals: globals.node },
   },
   {
+    files: ['apps/web/public/sw.js'],
+    languageOptions: { globals: globals.serviceworker },
+  },
+  {
     files: ['apps/server/**/*.ts', 'packages/**/*.ts', 'e2e/**/*.ts', '*.ts'],
     languageOptions: { globals: globals.node },
   },

@@ -61,6 +61,10 @@ function applyTheme(theme: Theme): void {
   const root = document.documentElement
   root.classList.toggle('dark', theme === 'dark')
   root.style.colorScheme = theme
+  // Title bar colour of the installed app (and the mobile browser bar): the editor background.
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', theme === 'dark' ? '#1e1e1e' : '#ffffff')
 }
 
 /** Keeps <html> in sync with the theme and follows the OS while the preference is "system". */

@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { Toaster } from 'sonner'
+import { InstallDialog } from '@/components/InstallDialog'
 import { NavigationRequests } from '@/components/NavigationRequests'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { HomePage } from '@/pages/HomePage'
@@ -20,6 +21,7 @@ export function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
+      <InstallDialog />
       <Toaster theme={theme} position="bottom-right" offset={32} closeButton />
     </TooltipProvider>
   )

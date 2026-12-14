@@ -1,5 +1,6 @@
 import { Codicon } from '@/components/Codicon'
 import { Tooltip } from '@/components/ui/tooltip'
+import { installApp, useInstall } from '@/lib/install'
 import { isMacPlatform, shortcutLabel } from '@/lib/shortcuts'
 import { cn } from '@/lib/utils'
 import { useRoom } from '@/store/room'
@@ -70,6 +71,7 @@ export function ActivityBar({
 }) {
   const terminalCount = useTerminal((s) => s.groups.reduce((n, g) => n + g.panes.length, 0))
   const waitingCount = useRoom((s) => (s.info?.viewerRole === 'host' ? s.joinRequests.length : 0))
+  const installed = useInstall((s) => s.installed)
 
   return (
     <nav className="bg-activity flex w-12 shrink-0 flex-col justify-between" aria-label="Views">
@@ -118,6 +120,14 @@ export function ActivityBar({
         <ExportMenu />
       </div>
       <div className="flex flex-col">
+        {!installed && (
+          <ActivityButton
+            icon="desktop-download"
+            label="Install app (desktop or phone)"
+            testId="activity-install"
+            onClick={() => void installApp()}
+          />
+        )}
         <ActivityButton
           icon="sign-out"
           label="Leave room"

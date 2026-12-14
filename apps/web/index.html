@@ -8,6 +8,12 @@
     />
     <meta name="description" content="Instant text and code sharing rooms. Nothing is stored." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="theme-color" content="#1e1e1e" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Codehop" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>Codehop</title>
     <script>
       // Apply the theme before first paint to avoid a flash.
@@ -19,6 +25,10 @@
             (pref !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
           document.documentElement.classList.toggle('dark', dark)
           document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+          // Title bar colour of the installed app (and the mobile browser bar).
+          document
+            .querySelector('meta[name="theme-color"]')
+            .setAttribute('content', dark ? '#1e1e1e' : '#ffffff')
         } catch (e) {}
       })()
     </script>

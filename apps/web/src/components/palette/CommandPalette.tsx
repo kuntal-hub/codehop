@@ -9,6 +9,7 @@ import { copyWithToast } from '@/lib/clipboard'
 import { roomLink } from '@/lib/config'
 import { EXPORT_FORMATS, exportRoom } from '@/lib/export/exportRoom'
 import { useCanExport } from '@/lib/export/useCanExport'
+import { installApp, useInstall } from '@/lib/install'
 import { isMacPlatform, shortcutLabel, type Shortcut } from '@/lib/shortcuts'
 import { tabPermissions } from '@/lib/tabs/permissions'
 import {
@@ -192,6 +193,7 @@ function PageContent({
   const terminalOpen = useUi((s) => s.terminalOpen)
   const terminalCount = useTerminal((s) => Object.keys(s.sessions).length)
   const touch = useTouchDevice()
+  const installed = useInstall((s) => s.installed)
   const editor = resolveEditorSettings(
     useEditorPrefs((s) => s.settings),
     touch,
@@ -674,6 +676,16 @@ function PageContent({
         <Item value="Toggle theme" icon="color-mode" onSelect={run(toggleTheme)}>
           Switch to {theme === 'dark' ? 'light' : 'dark'} theme
         </Item>
+        {!installed && (
+          <Item
+            value="Install app"
+            keywords={['download', 'pwa', 'home screen', 'desktop']}
+            icon="desktop-download"
+            onSelect={run(() => void installApp())}
+          >
+            Install Codehop app
+          </Item>
+        )}
       </Group>
     </>
   )

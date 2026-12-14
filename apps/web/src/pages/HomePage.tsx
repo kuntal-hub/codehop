@@ -17,6 +17,7 @@ import { StatusBar } from '@/components/shell/StatusBar'
 import { WakeBanner } from '@/components/WakeBanner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { installApp, useInstall } from '@/lib/install'
 import { createRoom, ensureName, joinRoom, leaveRoom } from '@/lib/session'
 import { useConnection } from '@/store/connection'
 import { usePrefs } from '@/store/prefs'
@@ -33,6 +34,7 @@ const ImportDialog = lazy(() =>
 export function HomePage() {
   const navigate = useNavigate()
   const savedName = usePrefs((s) => s.displayName)
+  const installed = useInstall((s) => s.installed)
   const [nameDraft, setNameDraft] = useState(savedName ?? '')
   const [code, setCode] = useState('')
   const [creating, setCreating] = useState(false)
@@ -138,6 +140,17 @@ export function HomePage() {
             <p className="text-muted">
               Share text and code instantly. Nothing is stored. When the room ends, it&apos;s gone.
             </p>
+            {!installed && (
+              <Button
+                variant="link"
+                className="mt-2"
+                data-testid="home-install"
+                onClick={() => void installApp()}
+              >
+                <Codicon name="desktop-download" />
+                Install the app
+              </Button>
+            )}
           </header>
 
           <WakeBanner />
