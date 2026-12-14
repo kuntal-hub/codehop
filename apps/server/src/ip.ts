@@ -25,6 +25,29 @@ export function getClientIp(req: IncomingMessage, trustProxyHops: number): strin
   return candidate !== undefined ? normalizeIp(candidate) : socketIp
 }
 
+/**
+ * What GET /debug/ip shows a caller about their own request: enough to see how the host's proxies
+ * fill X-Forwarded-For. It only ever describes the request it answers.
+ */
+export function describeClientIp(req: IncomingMessage, trustProxyHops: number) {
+  const header = (name: string): string | null => {
+    const value = req.headers[name]
+    return Array.isArray(value) ? value.join(', ') : (value ?? null)
+  }
+  return {
+    socketAddress: normalizeIp(req.socket.remoteAddress ?? ''),
+    xForwardedFor: header('x-forwarded-for'),
+    otherHeaders: {
+      'x-real-ip': header('x-real-ip'),
+      'true-client-ip': header('true-client-ip'),
+      'cf-connecting-ip': header('cf-connecting-ip'),
+      forwarded: header('forwarded'),
+    },
+    trustProxyHops,
+    chosenIp: getClientIp(req, trustProxyHops),
+  }
+}
+
 export function normalizeIp(value: string): string {
   let ip = value.trim()
   // [v6]:port

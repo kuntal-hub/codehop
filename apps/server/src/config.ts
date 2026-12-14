@@ -33,6 +33,13 @@ const envSchema = z.object({
   CONTENT_BUDGET_MB: z.coerce.number().min(1).default(200),
   /** Test-only: exposes POST /__test/restart, which wipes all state like a restart. */
   ENABLE_TEST_RESET: z.enum(['0', '1']).default('0'),
+  /**
+   * Diagnostic: exposes GET /debug/ip, which shows callers how their own IP reaches the server
+   * (to choose TRUST_PROXY_HOPS on a new host). Turn it off again afterwards.
+   */
+  ENABLE_IP_DEBUG: z.enum(['0', '1']).default('0'),
+  /** Set to `true` by Render on its services. */
+  RENDER: z.string().optional(),
 })
 
 export interface RateLimitConfig {
@@ -53,6 +60,7 @@ export interface ServerConfig {
   hostSecretKeyEphemeral: boolean
   contentBudgetBytes: number
   enableTestReset: boolean
+  enableIpDebug: boolean
   /** Interval for WebSocket ping/pong liveness checks. */
   pingIntervalMs: number
   maxPayloadBytes: number
@@ -78,6 +86,10 @@ export interface ServerConfig {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const parsed = envSchema.parse(env)
+  // The restart endpoint lets anyone wipe every room: never on a real deployment.
+  if (parsed.ENABLE_TEST_RESET === '1' && parsed.RENDER !== undefined && parsed.RENDER !== '') {
+    throw new Error('ENABLE_TEST_RESET must not be set on Render (it is for local E2E tests only).')
+  }
   return {
     port: parsed.PORT,
     allowedOrigins: parseOrigins(parsed.ALLOWED_ORIGINS),
@@ -90,6 +102,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     hostSecretKeyEphemeral: parsed.HOST_SECRET_KEY === undefined,
     contentBudgetBytes: parsed.CONTENT_BUDGET_MB * 1024 * 1024,
     enableTestReset: parsed.ENABLE_TEST_RESET === '1',
+    enableIpDebug: parsed.ENABLE_IP_DEBUG === '1',
     pingIntervalMs: 30_000,
     maxPayloadBytes: 512 * 1024,
     lockReleaseMs: LOCK_RELEASE_DELAY_MS,

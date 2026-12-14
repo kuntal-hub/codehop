@@ -6,12 +6,14 @@ import { ContentBudget } from './budget'
 import { normalizeOrigin, type ServerConfig } from './config'
 import { createCollabServer, type CollabServer } from './collab/collabServer'
 import { createControlServer } from './control/controlServer'
+import { describeClientIp } from './ip'
 import { createLogger, type Logger } from './log'
 import { RoomManager } from './rooms/RoomManager'
 import { TabService } from './rooms/tabs'
 
 /** Test-only (ENABLE_TEST_RESET=1): wipes all state, as if the process had restarted. */
 export const TEST_RESTART_PATH = '/__test/restart'
+export const IP_DEBUG_PATH = '/debug/ip'
 
 export interface App {
   server: Server
@@ -98,6 +100,12 @@ export function createApp(config: ServerConfig): App {
     if (config.enableTestReset && req.method === 'POST' && path === TEST_RESTART_PATH) {
       simulateRestart()
       res.writeHead(204).end()
+      return
+    }
+    if (config.enableIpDebug && req.method === 'GET' && path === IP_DEBUG_PATH) {
+      const body = JSON.stringify(describeClientIp(req, config.trustProxyHops), null, 2)
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+      res.end(body)
       return
     }
     res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found')

@@ -106,6 +106,8 @@ test('room settings are live for everyone; members see them read-only', async ({
   await ana.getByTestId('setting-max').selectOption('4')
   await expect(ben.getByTestId('status-members')).toContainText('2/4')
   await ana.getByTestId('setting-export').selectOption('selected')
-  await ana.getByRole('checkbox', { name: 'Ben' }).check()
+  // The box shows the server's settings, so it flips after the round trip, not on click.
+  await ana.getByRole('checkbox', { name: 'Ben' }).click()
+  await expect(ana.getByRole('checkbox', { name: 'Ben' })).toBeChecked()
   await expect(ben.getByText('Selected people')).toBeVisible()
 })

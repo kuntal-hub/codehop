@@ -1,0 +1,14 @@
+# Netlify settings for the CodeShare frontend (the SPA rewrite is in apps/web/public/_redirects).
+[build]
+  base = "apps/web"
+  command = "pnpm build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# Built files have content hashes in their names, so they can be cached for good.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

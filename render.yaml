@@ -1,0 +1,56 @@
+# Render Blueprint for the CodeShare backend (https://render.com/docs/blueprint-spec).
+# One free web service. All state lives in memory: no database, no disk.
+services:
+  - type: web
+    name: codeshare-server
+    runtime: node
+    plan: free
+    # Oregon is Render's default. Pick the region closest to your users:
+    # oregon, ohio, virginia, frankfurt or singapore.
+    region: oregon
+    # The build runs from the repo root, because the server uses the shared workspace package.
+    # corepack provides the pnpm version pinned in package.json ("packageManager").
+    # Only the server and what it depends on are installed (no Monaco, Playwright, etc.).
+    buildCommand: >-
+      corepack enable &&
+      pnpm install --frozen-lockfile --filter @codeshare/server... &&
+      pnpm --filter @codeshare/server build
+    startCommand: node apps/server/dist/index.js
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    # Redeploy (and wake the server) only for changes that affect it.
+    buildFilter:
+      paths:
+        - apps/server/**
+        - packages/shared/**
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - render.yaml
+        - .nvmrc
+    envVars:
+      # Your frontend's address, e.g. https://codeshare.vercel.app (comma-separate several).
+      # Render asks for it when you create the Blueprint.
+      - key: ALLOWED_ORIGINS
+        sync: false
+      # Lets the host be recognised after a restart. Generated once by Render; keep it stable.
+      - key: HOST_SECRET_KEY
+        generateValue: true
+      # Render's proxy adds the client's address to X-Forwarded-For. Confirm with /debug/ip
+      # (see README, "Check the client IP") and change if needed.
+      - key: TRUST_PROXY_HOPS
+        value: '1'
+      - key: MAX_ROOMS
+        value: '200'
+      - key: ROOM_IDLE_TTL_SEC
+        value: '300'
+      - key: RESTORE_WINDOW_SEC
+        value: '600'
+      - key: ROOM_CREATE_LIMIT_PER_MIN
+        value: '5'
+      # Chat + tab text kept in memory, server-wide. The free instance has 512 MB of RAM.
+      - key: CONTENT_BUDGET_MB
+        value: '200'
+      - key: LOG_LEVEL
+        value: info
+      # Never add ENABLE_TEST_RESET here: the server refuses to start with it on Render.
