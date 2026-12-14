@@ -1,9 +1,14 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { MonacoBinding } from 'y-monaco'
 import type { Awareness } from 'y-protocols/awareness'
 import { cssString, readPresenceUser } from '@/lib/collab/presence'
 import { setActiveEditor } from '@/lib/editor/activeEditor'
 import { createTabModel, monaco } from '@/lib/editor/monaco'
+import {
+  resolveEditorSettings,
+  useEditorPrefs,
+  type ResolvedEditorSettings,
+} from '@/store/editorPrefs'
 import type { EditorProps } from './editorProps'
 
 /** Per-tab scroll position, cursor and folding, kept while switching tabs. */
@@ -38,6 +43,29 @@ function remoteCursorStyles(awareness: Awareness): () => void {
   }
 }
 
+/** Editor options that follow the personal editor settings. */
+function settingsOptions(s: ResolvedEditorSettings): monaco.editor.IEditorOptions {
+  return {
+    fontSize: s.fontSize,
+    // Same spacing as the original 13px / 19px at every size.
+    lineHeight: Math.round((s.fontSize * 19) / 13),
+    wordWrap: s.wordWrap ? 'on' : 'off',
+    minimap: { enabled: s.minimap },
+    lineNumbers: s.lineNumbers ? 'on' : 'off',
+    renderWhitespace: s.whitespace ? 'all' : 'selection',
+    // Off: nothing pops up by itself; Ctrl+Space still opens the list.
+    quickSuggestions: s.suggestions,
+    suggestOnTriggerCharacters: s.suggestions,
+    // Typing a snippet's name (`for`, `def`, `main`…) and pressing Tab expands it.
+    tabCompletion: s.suggestions ? 'on' : 'off',
+  }
+}
+
+/** Indentation lives on the model: what Tab inserts, and how wide a tab character looks. */
+function applyTabSize(model: monaco.editor.ITextModel, tabSize: number): void {
+  model.updateOptions({ tabSize, indentSize: tabSize, insertSpaces: true })
+}
+
 export default function MonacoEditor({
   tabDoc,
   language,
@@ -47,30 +75,28 @@ export default function MonacoEditor({
 }: EditorProps) {
   const host = useRef<HTMLDivElement>(null)
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
+  const stored = useEditorPrefs((s) => s.settings)
+  const settings = useMemo(() => resolveEditorSettings(stored, false), [stored])
 
   // Create the editor once per opened copy of the tab, and again when its language changes: the
-  // TypeScript service reads the file type from the model's name, which can't change. Read-only and
-  // theme are applied by the effects below, which run right after this one.
+  // TypeScript service reads the file type from the model's name, which can't change. Read-only,
+  // theme and later settings changes are applied by the effects below, which run right after this one.
   useEffect(() => {
     const el = host.current
     if (!el) return
     const model = createTabModel(tabDoc.tabId, language)
+    const initial = resolveEditorSettings(useEditorPrefs.getState().settings, false)
+    applyTabSize(model, initial.tabSize)
     const editor = monaco.editor.create(el, {
       model,
       readOnly: true,
       automaticLayout: true,
       fontFamily: "'JetBrains Mono Variable', ui-monospace, monospace",
-      fontSize: 13,
-      lineHeight: 19,
-      minimap: { enabled: false },
       scrollBeyondLastLine: false,
       renderLineHighlight: 'line',
-      tabSize: 2,
-      wordWrap: 'off',
       fixedOverflowWidgets: true,
       padding: { top: 6 },
-      // Typing a snippet's name (`for`, `def`, `main`…) and pressing Tab expands it.
-      tabCompletion: 'on',
+      ...settingsOptions(initial),
     })
     const binding = new MonacoBinding(tabDoc.text, model, new Set([editor]), tabDoc.awareness)
     const saved = viewStates.get(tabDoc.tabId)
@@ -107,6 +133,14 @@ export default function MonacoEditor({
   useEffect(() => {
     editorRef.current?.updateOptions({ readOnly, readOnlyMessage: { value: readOnlyMessage } })
   }, [tabDoc, language, readOnly, readOnlyMessage])
+
+  useEffect(() => {
+    const editor = editorRef.current
+    if (!editor) return
+    editor.updateOptions(settingsOptions(settings))
+    const model = editor.getModel()
+    if (model) applyTabSize(model, settings.tabSize)
+  }, [tabDoc, language, settings])
 
   useEffect(() => {
     monaco.editor.setTheme(theme === 'dark' ? 'vs-dark' : 'vs')

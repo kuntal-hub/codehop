@@ -94,6 +94,21 @@ describe('matchShortcut', () => {
     ).toBeNull()
   })
 
+  it('toggles word wrap with Alt+Z (Option+Z on a Mac)', () => {
+    expect(matchShortcut(key({ key: 'z', code: 'KeyZ', altKey: true }), false)).toEqual({
+      id: 'toggleWordWrap',
+    })
+    expect(matchShortcut(key({ key: 'Ω', code: 'KeyZ', altKey: true }), true)).toEqual({
+      id: 'toggleWordWrap',
+    })
+    expect(
+      matchShortcut(key({ key: 'Z', code: 'KeyZ', altKey: true, shiftKey: true }), false),
+    ).toBeNull()
+    expect(
+      matchShortcut(key({ key: 'z', code: 'KeyZ', altKey: true, ctrlKey: true }), false),
+    ).toBeNull()
+  })
+
   it('ignores ordinary typing', () => {
     expect(matchShortcut(key({ key: 'a', code: 'KeyA' }), false)).toBeNull()
     expect(matchShortcut(key({ key: 'Enter', code: 'Enter', ctrlKey: true }), false)).toBeNull()
@@ -105,5 +120,7 @@ describe('shortcutLabel', () => {
     expect(shortcutLabel('palette', false)).toBe('Ctrl+Shift+P')
     expect(shortcutLabel('palette', true)).toBe('⌘⇧P')
     expect(shortcutLabel('switchTab', false)).toBe('Alt+1…9')
+    expect(shortcutLabel('toggleWordWrap', false)).toBe('Alt+Z')
+    expect(shortcutLabel('toggleWordWrap', true)).toBe('⌥Z')
   })
 })

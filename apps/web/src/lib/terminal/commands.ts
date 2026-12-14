@@ -1466,6 +1466,7 @@ const COMMANDS: CommandDef[] = [
           'Copy the last message',
         ),
         row(shortcutLabel('switchTab', mac), 'Switch to tab 1–9'),
+        row(shortcutLabel('toggleWordWrap', mac), 'Turn word wrap on or off in the editor'),
       ])
       print.line(bold('Terminal'))
       print.table([

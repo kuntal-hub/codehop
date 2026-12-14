@@ -3,6 +3,17 @@ import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { deleteRoom, updateSettings } from '@/lib/admin'
+import { useTouchDevice } from '@/lib/useMediaQuery'
+import {
+  deviceDefaults,
+  FONT_SIZE,
+  isDefaultSettings,
+  resetEditorSettings,
+  resolveEditorSettings,
+  setEditorSetting,
+  TAB_SIZES,
+  useEditorPrefs,
+} from '@/store/editorPrefs'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
 
@@ -61,6 +72,141 @@ function Select<T extends string | number>({
         </option>
       ))}
     </select>
+  )
+}
+
+function Toggle({
+  id,
+  checked,
+  onChange,
+}: {
+  id: string
+  checked: boolean
+  onChange: (on: boolean) => void
+}) {
+  return (
+    <span className="flex items-center gap-1.5">
+      <input
+        id={id}
+        data-testid={id}
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => {
+          onChange(e.target.checked)
+        }}
+      />
+      {checked ? 'On' : 'Off'}
+    </span>
+  )
+}
+
+const FONT_SIZES = Array.from(
+  { length: FONT_SIZE.max - FONT_SIZE.min + 1 },
+  (_, i) => FONT_SIZE.min + i,
+)
+
+/** Personal editor settings: saved in this browser, never shared with the room. */
+function EditorSettingsSection() {
+  const stored = useEditorPrefs((s) => s.settings)
+  const touch = useTouchDevice()
+  const s = resolveEditorSettings(stored, touch)
+  const defaults = deviceDefaults(touch)
+
+  return (
+    <section data-testid="editor-settings">
+      <h3 className="text-fg-strong px-5 pb-1 text-[11px] font-bold uppercase">Editor</h3>
+      <Row label="Font size" htmlFor="setting-font-size">
+        <Select
+          id="setting-font-size"
+          value={s.fontSize}
+          options={FONT_SIZES.map((n) => ({
+            value: n,
+            label: n === defaults.fontSize ? `${String(n)} (default)` : String(n),
+          }))}
+          onChange={(n) => {
+            setEditorSetting('fontSize', n)
+          }}
+        />
+      </Row>
+      <Row label="Word wrap" htmlFor="setting-word-wrap">
+        <Toggle
+          id="setting-word-wrap"
+          checked={s.wordWrap}
+          onChange={(on) => {
+            setEditorSetting('wordWrap', on)
+          }}
+        />
+      </Row>
+      {!touch && (
+        <Row label="Minimap" htmlFor="setting-minimap">
+          <Toggle
+            id="setting-minimap"
+            checked={s.minimap}
+            onChange={(on) => {
+              setEditorSetting('minimap', on)
+            }}
+          />
+        </Row>
+      )}
+      <Row label="Suggestions while typing" htmlFor="setting-suggestions">
+        <Toggle
+          id="setting-suggestions"
+          checked={s.suggestions}
+          onChange={(on) => {
+            setEditorSetting('suggestions', on)
+          }}
+        />
+      </Row>
+      {!s.suggestions && (
+        <p className="text-muted px-5 text-[11px]">
+          {touch ? 'With a keyboard, press' : 'Press'} Ctrl+Space to see suggestions.
+        </p>
+      )}
+      <Row label="Line numbers" htmlFor="setting-line-numbers">
+        <Toggle
+          id="setting-line-numbers"
+          checked={s.lineNumbers}
+          onChange={(on) => {
+            setEditorSetting('lineNumbers', on)
+          }}
+        />
+      </Row>
+      <Row label="Tab size" htmlFor="setting-tab-size">
+        <Select
+          id="setting-tab-size"
+          value={s.tabSize}
+          options={TAB_SIZES.map((n) => ({ value: n, label: `${String(n)} spaces` }))}
+          onChange={(n) => {
+            setEditorSetting('tabSize', n)
+          }}
+        />
+      </Row>
+      <Row label="Show whitespace" htmlFor="setting-whitespace">
+        <Toggle
+          id="setting-whitespace"
+          checked={s.whitespace}
+          onChange={(on) => {
+            setEditorSetting('whitespace', on)
+          }}
+        />
+      </Row>
+      <p className="text-muted px-5 pt-1 text-[11px]">
+        Only you see these. They're saved in this browser.
+        {!isDefaultSettings(stored) && (
+          <>
+            {' '}
+            <button
+              type="button"
+              className="text-link hover:underline"
+              data-testid="reset-editor-settings"
+              onClick={resetEditorSettings}
+            >
+              Reset to defaults
+            </button>
+          </>
+        )}
+      </p>
+    </section>
   )
 }
 
@@ -206,19 +352,10 @@ export function SettingsView() {
           </button>
         </Row>
         <Row label="Auto-copy new messages" htmlFor="setting-autocopy">
-          <span className="flex items-center gap-1.5">
-            <input
-              id="setting-autocopy"
-              type="checkbox"
-              checked={autoCopy}
-              onChange={(e) => {
-                setAutoCopy(e.target.checked)
-              }}
-            />
-            {autoCopy ? 'On' : 'Off'}
-          </span>
+          <Toggle id="setting-autocopy" checked={autoCopy} onChange={setAutoCopy} />
         </Row>
       </section>
+      <EditorSettingsSection />
       {settings && <RoomSettingsSection settings={settings} isHost={isHost} />}
     </div>
   )

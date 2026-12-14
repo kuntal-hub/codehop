@@ -5,20 +5,31 @@ import { useEffect, useRef } from 'react'
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import * as Y from 'yjs'
 import { setActiveEditor } from '@/lib/editor/activeEditor'
-import { loadLanguage, vscodeTheme } from '@/lib/editor/codemirror'
+import { loadLanguage, settingsExtension, vscodeTheme } from '@/lib/editor/codemirror'
+import { resolveEditorSettings, useEditorPrefs } from '@/store/editorPrefs'
 import type { EditorProps } from './editorProps'
 
 /** CodeMirror 6 for touch devices, bound to the same Y.Text as Monaco. */
 export default function CodeMirrorEditor({ tabDoc, language, readOnly, theme }: EditorProps) {
   const host = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
-  const compartments = useRef({ language: new Compartment(), readOnly: new Compartment() })
+  const compartments = useRef({
+    language: new Compartment(),
+    readOnly: new Compartment(),
+    settings: new Compartment(),
+  })
+  const stored = useEditorPrefs((s) => s.settings)
 
   useEffect(() => {
     const el = host.current
     if (!el) return
-    const { language: languageSlot, readOnly: readOnlySlot } = compartments.current
+    const {
+      language: languageSlot,
+      readOnly: readOnlySlot,
+      settings: settingsSlot,
+    } = compartments.current
     const undoManager = new Y.UndoManager(tabDoc.text)
+    const initial = resolveEditorSettings(useEditorPrefs.getState().settings, true)
     const view = new EditorView({
       parent: el,
       state: EditorState.create({
@@ -27,7 +38,7 @@ export default function CodeMirrorEditor({ tabDoc, language, readOnly, theme }: 
           keymap.of(yUndoManagerKeymap),
           basicSetup,
           vscodeTheme,
-          EditorView.lineWrapping,
+          settingsSlot.of(settingsExtension(initial)),
           languageSlot.of([]),
           readOnlySlot.of(EditorState.readOnly.of(true)),
           yCollab(tabDoc.text, tabDoc.awareness, { undoManager }),
@@ -81,6 +92,14 @@ export default function CodeMirrorEditor({ tabDoc, language, readOnly, theme }: 
       ]),
     })
   }, [tabDoc, readOnly])
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: compartments.current.settings.reconfigure(
+        settingsExtension(resolveEditorSettings(stored, true)),
+      ),
+    })
+  }, [tabDoc, stored])
 
   return (
     <div

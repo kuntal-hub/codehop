@@ -25,6 +25,14 @@ import {
   setTabLocked,
 } from '@/lib/tabs/tabActions'
 import { formatRoomCode } from '@codeshare/shared'
+import { useTouchDevice } from '@/lib/useMediaQuery'
+import {
+  changeFontSize,
+  resolveEditorSettings,
+  setEditorSetting,
+  toggleWordWrap,
+  useEditorPrefs,
+} from '@/store/editorPrefs'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
@@ -42,6 +50,7 @@ const SHORTCUT_IDS: readonly string[] = [
   'switchTab',
   'toggleTerminal',
   'newTerminal',
+  'toggleWordWrap',
 ]
 const isShortcutId = (s: string): s is Shortcut['id'] => SHORTCUT_IDS.includes(s)
 
@@ -181,6 +190,11 @@ function PageContent({
   const exportAllowed = useCanExport()
   const terminalOpen = useUi((s) => s.terminalOpen)
   const terminalCount = useTerminal((s) => Object.keys(s.sessions).length)
+  const touch = useTouchDevice()
+  const editor = resolveEditorSettings(
+    useEditorPrefs((s) => s.settings),
+    touch,
+  )
   if (!info) return null
   const isHost = info.viewerRole === 'host'
   const perms = active ? tabPermissions(active, info.you, info.hostMemberId) : null
@@ -426,6 +440,82 @@ function PageContent({
           })}
         >
           Turn auto-copy {autoCopy ? 'off' : 'on'}
+        </Item>
+      </Group>
+
+      <Group heading="Editor">
+        <Item
+          value="Editor: Toggle word wrap"
+          keywords={['wrap', 'long lines']}
+          icon="word-wrap"
+          shortcut="toggleWordWrap"
+          onSelect={run(() => {
+            toggleWordWrap(touch)
+          })}
+        >
+          Editor: Turn word wrap {editor.wordWrap ? 'off' : 'on'}
+        </Item>
+        {!touch && (
+          <Item
+            value="Editor: Toggle minimap"
+            keywords={['overview', 'scroll map']}
+            icon="map"
+            onSelect={run(() => {
+              setEditorSetting('minimap', !editor.minimap)
+            })}
+          >
+            Editor: {editor.minimap ? 'Hide' : 'Show'} minimap
+          </Item>
+        )}
+        <Item
+          value="Editor: Toggle suggestions"
+          keywords={['autocomplete', 'intellisense', 'completion', 'popup']}
+          icon="lightbulb"
+          onSelect={run(() => {
+            setEditorSetting('suggestions', !editor.suggestions)
+          })}
+        >
+          Editor: Turn suggestions while typing {editor.suggestions ? 'off' : 'on'}
+        </Item>
+        <Item
+          value="Editor: Increase font size"
+          keywords={['zoom in', 'bigger', 'text size']}
+          icon="zoom-in"
+          onSelect={() => {
+            changeFontSize(1, touch)
+          }}
+        >
+          Editor: Increase font size ({editor.fontSize})
+        </Item>
+        <Item
+          value="Editor: Decrease font size"
+          keywords={['zoom out', 'smaller', 'text size']}
+          icon="zoom-out"
+          onSelect={() => {
+            changeFontSize(-1, touch)
+          }}
+        >
+          Editor: Decrease font size ({editor.fontSize})
+        </Item>
+        <Item
+          value="Editor: Reset font size"
+          keywords={['zoom reset', 'text size']}
+          icon="discard"
+          onSelect={run(() => {
+            setEditorSetting('fontSize', null)
+          })}
+        >
+          Editor: Reset font size
+        </Item>
+        <Item
+          value="Editor: Open editor settings"
+          keywords={['preferences', 'tab size', 'line numbers', 'whitespace']}
+          icon="settings-gear"
+          onSelect={run(() => {
+            shell.showView('settings')
+          })}
+        >
+          Editor: Open editor settings
         </Item>
       </Group>
 

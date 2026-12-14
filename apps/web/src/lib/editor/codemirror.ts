@@ -2,11 +2,18 @@
  * CodeMirror 6 setup for touch devices (Monaco doesn't support mobile browsers). Loaded lazily.
  * Colours come from CSS variables (see index.css), so one theme follows Light+ and Dark+.
  */
-import { HighlightStyle, StreamLanguage, syntaxHighlighting } from '@codemirror/language'
-import type { Extension } from '@codemirror/state'
-import { EditorView } from '@codemirror/view'
+import { autocompletion } from '@codemirror/autocomplete'
+import {
+  HighlightStyle,
+  indentUnit,
+  StreamLanguage,
+  syntaxHighlighting,
+} from '@codemirror/language'
+import { EditorState, type Extension } from '@codemirror/state'
+import { EditorView, highlightWhitespace } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
 import type { TabLanguage } from '@codeshare/shared'
+import type { ResolvedEditorSettings } from '@/store/editorPrefs'
 import { completionsFor } from './codemirrorCompletions'
 
 /** Language support, imported on first use. */
@@ -76,7 +83,6 @@ export const vscodeTheme: Extension = [
       height: '100%',
       color: 'var(--vsc-editor-fg)',
       backgroundColor: 'var(--vsc-editor-bg)',
-      fontSize: '14px',
     },
     '.cm-scroller': {
       fontFamily: 'var(--font-mono)',
@@ -104,3 +110,18 @@ export const vscodeTheme: Extension = [
   }),
   syntaxHighlighting(highlight),
 ]
+
+/** The personal editor settings, as CodeMirror extensions (there is no minimap here). */
+export function settingsExtension(s: ResolvedEditorSettings): Extension {
+  return [
+    EditorView.theme({ '&': { fontSize: `${String(s.fontSize)}px` } }),
+    s.wordWrap ? EditorView.lineWrapping : [],
+    // basicSetup always adds the line-number gutter; hiding it keeps the fold markers.
+    s.lineNumbers ? [] : EditorView.theme({ '.cm-lineNumbers': { display: 'none' } }),
+    EditorState.tabSize.of(s.tabSize),
+    indentUnit.of(' '.repeat(s.tabSize)),
+    s.whitespace ? highlightWhitespace() : [],
+    // Off: nothing pops up while typing; Ctrl+Space still opens the list.
+    autocompletion({ activateOnTyping: s.suggestions }),
+  ]
+}

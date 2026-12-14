@@ -4,7 +4,7 @@ import { Codicon } from '@/components/Codicon'
 import { Button } from '@/components/ui/button'
 import { useTabDoc } from '@/lib/collab/useTabDoc'
 import { canCreateTab, setTabLocked, startNewFile } from '@/lib/tabs/tabActions'
-import { useMediaQuery } from '@/lib/useMediaQuery'
+import { useTouchDevice } from '@/lib/useMediaQuery'
 import { usePrefs } from '@/store/prefs'
 import { useTabs } from '@/store/tabs'
 import { TabStrip } from './TabStrip'
@@ -51,7 +51,7 @@ function EditorPane({ tab }: { tab: TabMeta }) {
   const ctx = useTabContext(tab)
   const { tabDoc, synced } = useTabDoc(tab.id)
   const theme = usePrefs((s) => s.theme)
-  const touch = useMediaQuery('(pointer: coarse)')
+  const touch = useTouchDevice()
   const Editor = touch ? CodeMirrorEditor : MonacoEditor
   const readOnlyMessage = ctx.canEdit ? 'Loading…' : `Read-only: ${ctx.ownerName} locked this tab.`
 

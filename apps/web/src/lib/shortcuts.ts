@@ -11,6 +11,7 @@ export type Shortcut =
   | { id: 'switchTab'; index: number }
   | { id: 'toggleTerminal' }
   | { id: 'newTerminal' }
+  | { id: 'toggleWordWrap' }
 
 export interface KeyLike {
   key: string
@@ -51,10 +52,12 @@ export function matchShortcut(e: KeyLike, mac: boolean): Shortcut | null {
     return { id: e.shiftKey ? 'newTerminal' : 'toggleTerminal' }
   }
 
-  // Switch tabs: Alt+1…9 (physical digit keys, so it works with Option on a Mac).
   if (noMod && e.altKey && !e.shiftKey) {
+    // Switch tabs: Alt+1…9 (physical digit keys, so it works with Option on a Mac).
     const digit = /^Digit([1-9])$/.exec(e.code)
     if (digit) return { id: 'switchTab', index: Number(digit[1]) - 1 }
+    // Word wrap: Alt+Z, as in VS Code (Option+Z types Ω on a Mac, so the key position counts).
+    if (isLetter(e, 'z')) return { id: 'toggleWordWrap' }
   }
   return null
 }
@@ -77,5 +80,7 @@ export function shortcutLabel(id: Shortcut['id'], mac: boolean): string {
       return mac ? '⌃`' : 'Ctrl+`'
     case 'newTerminal':
       return mac ? '⌃⇧`' : 'Ctrl+Shift+`'
+    case 'toggleWordWrap':
+      return `${alt}Z`
   }
 }

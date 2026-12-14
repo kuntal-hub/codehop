@@ -4,11 +4,20 @@ import { copyLastMessage } from '@/lib/chat/chatActions'
 import { isMacPlatform, matchShortcut } from '@/lib/shortcuts'
 import { setActiveTab } from '@/lib/tabs/tabActions'
 import { newTerminal } from '@/lib/terminal/sessions'
+import { isTouchDevice } from '@/lib/useMediaQuery'
+import { toggleWordWrap } from '@/store/editorPrefs'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
 import { setPaletteOpen, setShareOpen, shell, useUi } from '@/store/ui'
 
 const CommandPalette = lazy(() => import('@/components/palette/CommandPalette'))
+
+/** Typing in a text field other than the code editor (chat, terminal, a name box…). */
+function typingOutsideEditor(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.closest('[data-testid="editor-pane"]')) return false
+  return target.isContentEditable || target.matches('input, textarea, select')
+}
 
 /** Global shortcuts (§12). Listens in the capture phase, so it runs before Monaco/CodeMirror. */
 function useGlobalShortcuts(): void {
@@ -18,6 +27,8 @@ function useGlobalShortcuts(): void {
       if (e.isComposing) return
       const shortcut = matchShortcut(e, mac)
       if (!shortcut) return
+      // Alt+Z types a character on some keyboards (Ω on a Mac): leave it to other text fields.
+      if (shortcut.id === 'toggleWordWrap' && typingOutsideEditor(e.target)) return
       e.preventDefault()
       e.stopPropagation()
       switch (shortcut.id) {
@@ -47,6 +58,9 @@ function useGlobalShortcuts(): void {
           setPaletteOpen(false)
           newTerminal()
           shell.toggleTerminal(true)
+          return
+        case 'toggleWordWrap':
+          toggleWordWrap(isTouchDevice())
           return
       }
     }
