@@ -36,10 +36,11 @@ services:
       # Lets the host be recognised after a restart. Generated once by Render; keep it stable.
       - key: HOST_SECRET_KEY
         generateValue: true
-      # Render's proxy adds the client's address to X-Forwarded-For. Confirm with /debug/ip
-      # (see README, "Check the client IP") and change if needed.
+      # Measured with /debug/ip on 2026-12-14: Render fills X-Forwarded-For as
+      # "<client>, <Cloudflare edge>, <Render internal>", so the client is 3rd from the right.
+      # Re-check with /debug/ip (see README, "Check the client IP") if hosts see wrong IPs.
       - key: TRUST_PROXY_HOPS
-        value: '1'
+        value: '3'
       - key: MAX_ROOMS
         value: '200'
       - key: ROOM_IDLE_TTL_SEC
