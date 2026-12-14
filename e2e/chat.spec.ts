@@ -33,6 +33,44 @@ test('send, edit and delete round-trip between two people', async ({ browser }) 
   await expect(anaMsg.getByTestId('chat-deleted')).toBeVisible()
 })
 
+test('reply to a message: quote, jump to the original, cancel with Esc', async ({ browser }) => {
+  const { ana, ben } = await twoPeople(browser)
+  await ana.getByTestId('chat-input').fill('which port does the server use?')
+  await ana.getByTestId('chat-input').press('Enter')
+
+  const original = ben.getByTestId('chat-message').last()
+  await expect(original.getByTestId('chat-text')).toHaveText('which port does the server use?')
+  await original.hover()
+  await original.getByRole('button', { name: 'Reply' }).click()
+  const bar = ben.getByTestId('chat-reply-bar')
+  await expect(bar).toContainText('Replying to Ana')
+  await expect(bar).toContainText('which port does the server use?')
+  // Esc cancels; Reply again and send.
+  await expect(ben.getByTestId('chat-input')).toBeFocused()
+  await ben.getByTestId('chat-input').press('Escape')
+  await expect(bar).toHaveCount(0)
+  await original.hover()
+  await original.getByRole('button', { name: 'Reply' }).click()
+  await ben.getByTestId('chat-input').fill('8787')
+  await ben.getByTestId('chat-input').press('Enter')
+  await expect(bar).toHaveCount(0)
+
+  const reply = ana.getByTestId('chat-message').last()
+  await expect(reply.getByTestId('chat-text')).toHaveText('8787')
+  const quote = reply.getByTestId('chat-reply-quote')
+  await expect(quote).toContainText('You')
+  await expect(quote).toContainText('which port does the server use?')
+  await quote.click()
+  await expect(ana.getByTestId('chat-message').first()).toHaveClass(/chat-flash/)
+
+  // The quote follows edits and deletion of the original.
+  const anaOriginal = ana.getByTestId('chat-message').first()
+  await anaOriginal.hover()
+  await anaOriginal.getByRole('button', { name: 'Delete' }).click()
+  await anaOriginal.getByRole('button', { name: 'Click again to delete' }).click()
+  await expect(ben.getByTestId('chat-reply-quote').last()).toContainText('Message deleted')
+})
+
 test('code blocks are highlighted and copy with one click', async ({ browser }) => {
   const { ana, ben } = await twoPeople(browser)
   const input = ben.getByTestId('chat-input')

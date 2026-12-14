@@ -88,7 +88,7 @@ export function ExplorerView() {
                   tab.id === activeId ? 'bg-list-active text-fg-strong' : 'hover:bg-list-hover',
                 )}
               >
-                <TabIcon language={tab.language} className="opacity-80" />
+                <TabIcon name={tab.title} language={tab.language} />
                 <span className="min-w-0 flex-1 truncate">{tab.title}</span>
                 {tab.lockedBy !== undefined && (
                   <Codicon name="lock" label={`Locked by ${ownerName(tab.ownerId)}`} />

@@ -57,6 +57,7 @@ export function collectExport(now = Date.now()): RoomExport | null {
         createdAt: m.createdAt,
         ...(m.editedAt !== undefined ? { editedAt: m.editedAt } : {}),
         ...(m.system === true ? { system: true as const } : {}),
+        ...(m.replyTo !== undefined ? { replyTo: m.replyTo } : {}),
       })),
     tabs: useTabs.getState().tabs.map((t) => ({
       title: t.title,

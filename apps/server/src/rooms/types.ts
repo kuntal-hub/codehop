@@ -110,6 +110,8 @@ export interface StoredMessage {
   deleted: boolean
   /** Server announcement (host changes): nobody can edit it. */
   system: boolean
+  /** Id of the message this one replies to. */
+  readonly replyTo: string | undefined
 }
 
 export function isOnline(member: Member): boolean {

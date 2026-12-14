@@ -158,6 +158,44 @@ describe('chat', () => {
     await ana.expectNone('chat:message')
   })
 
+  it('links a reply to the message it answers, also for late joiners', async () => {
+    const { code, ana, ben } = await room()
+    const question = msgId()
+    ana.send({ type: 'chat:send', id: question, text: 'which port?' })
+    await ana.next('chat:message')
+    await ben.next('chat:message')
+    const answer = msgId()
+    ben.send({ type: 'chat:send', id: answer, text: '8787', replyTo: question })
+    expect((await ana.next('chat:message')).message).toMatchObject({
+      id: answer,
+      replyTo: question,
+    })
+
+    const late = await client('Dan')
+    const joined = await late.joinRoom(code)
+    expect(joined.state.messages.find((m) => m.id === answer)?.replyTo).toBe(question)
+  })
+
+  it('keeps a reply to a deleted message but drops a link to an unknown one', async () => {
+    const { ana, ben } = await room()
+    const gone = msgId()
+    ana.send({ type: 'chat:send', id: gone, text: 'oops' })
+    await ana.next('chat:message')
+    await ben.next('chat:message')
+    ana.send({ type: 'chat:delete', id: gone })
+    await ben.next('chat:deleted')
+
+    const toDeleted = msgId()
+    ben.send({ type: 'chat:send', id: toDeleted, text: 'what was that?', replyTo: gone })
+    expect((await ana.next('chat:message')).message.replyTo).toBe(gone)
+
+    const toUnknown = msgId()
+    ben.send({ type: 'chat:send', id: toUnknown, text: 'hm', replyTo: msgId() })
+    const { message } = await ana.next('chat:message')
+    expect(message.id).toBe(toUnknown)
+    expect(message.replyTo).toBeUndefined()
+  })
+
   it('rejects messages over 100 KB', async () => {
     const { ben } = await room()
     ben.send({ type: 'chat:send', id: msgId(), text: 'a'.repeat(LIMITS.maxMessageBytes + 1) })

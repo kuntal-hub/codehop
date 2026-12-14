@@ -99,6 +99,7 @@ function runImport(job: { data: RoomExport; includeChat: boolean }): void {
       text: m.text,
       createdAt: m.createdAt,
       ...(m.editedAt !== undefined ? { editedAt: m.editedAt } : {}),
+      ...(m.replyTo !== undefined ? { replyTo: m.replyTo } : {}),
     })
     if (parsed.success) messages.push(parsed.data)
   }

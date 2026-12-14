@@ -1,10 +1,25 @@
-import { chatTextSchema, LIMITS, utf8ByteLength } from '@codeshare/shared'
-import { useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
+import {
+  chatTextSchema,
+  colorForMember,
+  LIMITS,
+  messageExcerpt,
+  utf8ByteLength,
+} from '@codeshare/shared'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+} from 'react'
 import { Codicon } from '@/components/Codicon'
-import { sendChat, signalTyping } from '@/lib/chat/chatActions'
+import { cancelReply, revealMessage, sendChat, signalTyping } from '@/lib/chat/chatActions'
 import { detectCode, fence } from '@/lib/chat/pasteDetect'
 import { cn } from '@/lib/utils'
+import { useChat } from '@/store/chat'
 import { useConnection } from '@/store/connection'
+import { useRoom } from '@/store/room'
 
 const MAX_HEIGHT_PX = 220
 const isCoarsePointer = () => window.matchMedia('(pointer: coarse)').matches
@@ -26,12 +41,70 @@ interface UndoState {
   language: string
 }
 
+/** "Replying to Ben: …" above the input while a reply is being written. */
+function ReplyBar({
+  name,
+  color,
+  excerpt,
+  onJump,
+  onCancel,
+}: {
+  name: string
+  color: string
+  excerpt: string
+  onJump: () => void
+  onCancel: () => void
+}) {
+  return (
+    <div
+      className="chat-quote mb-1.5 flex items-stretch gap-1 rounded-[4px] border-l-2 py-0.5 pr-0.5 pl-2 text-[12px]"
+      style={{ borderLeftColor: color }}
+      data-testid="chat-reply-bar"
+    >
+      <button
+        type="button"
+        onClick={onJump}
+        title="Go to the message"
+        className="flex min-w-0 flex-1 flex-col text-left leading-[1.45]"
+      >
+        <span className="text-muted flex items-center gap-1">
+          <Codicon name="reply" className="text-[12px]!" />
+          Replying to{' '}
+          <span className="truncate font-semibold" style={{ color }}>
+            {name}
+          </span>
+        </span>
+        <span className="text-muted truncate">{excerpt}</span>
+      </button>
+      <button
+        type="button"
+        aria-label="Cancel reply"
+        title="Cancel reply (Esc)"
+        onClick={onCancel}
+        className="text-muted hover:text-fg hover:bg-list-hover flex size-6 shrink-0 items-center justify-center self-center rounded-[3px] [@media(pointer:coarse)]:size-9"
+      >
+        <Codicon name="close" />
+      </button>
+    </div>
+  )
+}
+
 export function Composer() {
   const [text, setText] = useState('')
   const [undo, setUndo] = useState<UndoState | null>(null)
   const ref = useRef<HTMLTextAreaElement>(null)
   const pendingCaret = useRef<number | null>(null)
   const connected = useConnection((s) => s.status === 'connected')
+  const replyingTo = useChat((s) => s.replyingTo)
+  const replyTarget = useChat((s) =>
+    s.replyingTo === null ? undefined : s.messages.find((m) => m.id === s.replyingTo),
+  )
+  const you = useRoom((s) => s.info?.you)
+
+  // The message being answered was deleted (or dropped from the history): stop replying.
+  useEffect(() => {
+    if (replyingTo !== null && (!replyTarget || replyTarget.deleted === true)) cancelReply()
+  }, [replyingTo, replyTarget])
 
   const bytes = utf8ByteLength(text)
   const tooBig = bytes > LIMITS.maxMessageBytes
@@ -57,6 +130,11 @@ export function Composer() {
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Escape' && replyingTo !== null) {
+      e.preventDefault()
+      cancelReply()
+      return
+    }
     if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault()
@@ -114,6 +192,22 @@ export function Composer() {
           </button>
         </div>
       )}
+      {replyTarget && replyTarget.deleted !== true && (
+        <ReplyBar
+          name={replyTarget.authorId === you ? 'yourself' : replyTarget.authorName}
+          color={
+            replyTarget.authorId === you
+              ? 'var(--vsc-button-bg)'
+              : colorForMember(replyTarget.authorId).color
+          }
+          excerpt={messageExcerpt(replyTarget.text)}
+          onJump={() => revealMessage(replyTarget.id)}
+          onCancel={() => {
+            cancelReply()
+            ref.current?.focus()
+          }}
+        />
+      )}
       <div
         className={cn(
           'bg-input border-widget-border focus-within:border-focus flex flex-col rounded-[6px] border transition-colors',
@@ -126,7 +220,13 @@ export function Composer() {
           ref={ref}
           value={text}
           rows={1}
-          placeholder={connected ? 'Message the room…' : 'Message… (sends when connected)'}
+          placeholder={
+            !connected
+              ? 'Message… (sends when connected)'
+              : replyTarget
+                ? 'Write a reply…'
+                : 'Message the room…'
+          }
           aria-label="Message"
           data-testid="chat-input"
           onChange={(e) => {

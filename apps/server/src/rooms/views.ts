@@ -41,6 +41,7 @@ export function toChatView(m: StoredMessage): ChatMessage {
     ...(m.editedAt !== undefined ? { editedAt: m.editedAt } : {}),
     ...(m.deleted ? { deleted: true as const } : {}),
     ...(m.system ? { system: true as const } : {}),
+    ...(m.replyTo !== undefined ? { replyTo: m.replyTo } : {}),
   }
 }
 

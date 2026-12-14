@@ -194,6 +194,35 @@
     border-color: var(--vsc-border);
   }
 
+  /* Reply quote inside a bubble, and the "Replying to" bar above the composer. */
+  .chat-quote {
+    background: color-mix(in srgb, var(--vsc-fg) 6%, transparent);
+  }
+  .chat-quote:hover {
+    background: color-mix(in srgb, var(--vsc-fg) 10%, transparent);
+  }
+
+  /* A message jumped to from a reply quote. */
+  .chat-flash {
+    animation: chat-flash 1.6s ease-out;
+  }
+  @keyframes chat-flash {
+    0%,
+    30% {
+      background: color-mix(in srgb, var(--vsc-button-bg) 22%, transparent);
+    }
+    100% {
+      background: transparent;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chat-flash {
+      animation: none;
+      outline: 1px solid var(--vsc-focus);
+      outline-offset: -1px;
+    }
+  }
+
   /* VS Code style keybinding label. */
   .kbd {
     @apply text-fg rounded-[3px] border px-1 font-mono text-[10px] leading-[15px];

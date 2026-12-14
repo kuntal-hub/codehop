@@ -37,6 +37,20 @@ const sample: RoomExport = {
       createdAt: 4,
       system: true,
     },
+    {
+      id: '01JF9ZK3Q4M5N6P7R8S9T0V1W5',
+      authorName: 'Ana',
+      text: 'nice',
+      createdAt: 5,
+      replyTo: '01JF9ZK3Q4M5N6P7R8S9T0V1W3',
+    },
+    {
+      id: '01JF9ZK3Q4M5N6P7R8S9T0V1W6',
+      authorName: 'Ben',
+      text: 'what?',
+      createdAt: 6,
+      replyTo: '01JF9ZK3Q4M5N6P7R8S9T0V1W0',
+    },
   ],
   tabs: [
     { title: 'main.ts', language: 'typescript', content: 'const a = 1' },
@@ -53,6 +67,10 @@ describe('Markdown export', () => {
     expect(md).toContain('**Ana** · t1\n\nhello')
     expect(md).toContain('**Ben** · t2 (edited)\n\n```ts\nconst x = 1\n```')
     expect(md).toContain('_Ben is now the host._ · t4')
+    expect(md).toContain('**Ana** · t5\n\n> ↪ Reply to **Ben**: const x = 1\n\nnice')
+    expect(md).toContain(
+      '**Ben** · t6\n\n> ↪ Reply to a message that isn’t in this export\n\nwhat?',
+    )
     expect(md).toContain('## main.ts\n\n```typescript\nconst a = 1\n```')
     // A fence inside the content gets a longer fence around it.
     expect(md).toContain('## notes\n\n````\nhas ``` inside\n````')

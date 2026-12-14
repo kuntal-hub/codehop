@@ -1,8 +1,9 @@
-import { LIMITS, chatTextSchema, colorForMember } from '@codeshare/shared'
+import { LIMITS, chatTextSchema, colorForMember, messageExcerpt } from '@codeshare/shared'
 import { memo, useState, type CSSProperties } from 'react'
+import { toast } from 'sonner'
 import { Codicon } from '@/components/Codicon'
 import { Tooltip } from '@/components/ui/tooltip'
-import { deleteChat, editChat } from '@/lib/chat/chatActions'
+import { deleteChat, editChat, revealMessage, startReply } from '@/lib/chat/chatActions'
 import { copyWithToast } from '@/lib/clipboard'
 import { openMessageAsTab } from '@/lib/tabs/tabActions'
 import { cn } from '@/lib/utils'
@@ -72,6 +73,42 @@ function ActionButton({
   )
 }
 
+/** The quoted message at the top of a reply; clicking it jumps to the original. */
+function ReplyQuote({ target, you }: { target: ChatEntry | undefined; you: string | undefined }) {
+  if (!target) {
+    return (
+      <div
+        className="chat-quote text-muted mb-1 border-widget-border rounded-[4px] border-l-2 px-2 py-0.5 text-[12px] italic"
+        data-testid="chat-reply-quote"
+      >
+        Original message is no longer in the chat
+      </div>
+    )
+  }
+  const color =
+    target.authorId === you ? 'var(--vsc-button-bg)' : colorForMember(target.authorId).color
+  const name = target.authorId === you ? 'You' : target.authorName
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (!revealMessage(target.id)) toast.info('That message is no longer in the chat.')
+      }}
+      title="Go to the original message"
+      style={{ borderLeftColor: color }}
+      className="chat-quote mb-1 flex w-full min-w-0 flex-col rounded-[4px] border-l-2 px-2 py-0.5 text-left text-[12px] leading-[1.45]"
+      data-testid="chat-reply-quote"
+    >
+      <span className="truncate font-semibold" style={{ color }}>
+        {name}
+      </span>
+      <span className="text-muted line-clamp-2 break-words">
+        {target.deleted ? <i>Message deleted</i> : messageExcerpt(target.text)}
+      </span>
+    </button>
+  )
+}
+
 function EditBox({ id, initial, onDone }: { id: string; initial: string; onDone: () => void }) {
   const [value, setValue] = useState(initial)
   const valid = chatTextSchema.safeParse(value).success
@@ -125,11 +162,16 @@ export const MessageItem = memo(function MessageItem({
   showHeader,
   isOwn,
   canModerate,
+  replyTarget,
+  you,
 }: {
   message: ChatEntry
   showHeader: boolean
   isOwn: boolean
   canModerate: boolean
+  /** The message this one replies to, if it is still in the list. */
+  replyTarget: ChatEntry | undefined
+  you: string | undefined
 }) {
   const [editing, setEditing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -222,9 +264,12 @@ export const MessageItem = memo(function MessageItem({
           }}
         />
       ) : (
-        <div data-testid="chat-text">
-          <Markdown text={message.text} />
-        </div>
+        <>
+          {message.replyTo !== undefined && <ReplyQuote target={replyTarget} you={you} />}
+          <div data-testid="chat-text">
+            <Markdown text={message.text} />
+          </div>
+        </>
       )}
       {!message.deleted && (message.pending || message.editedAt !== undefined) && (
         <div className="text-muted mt-0.5 flex items-center justify-end gap-1.5 font-mono text-[10px]">
@@ -258,6 +303,15 @@ export const MessageItem = memo(function MessageItem({
         confirmDelete && 'opacity-100 [@media(pointer:coarse)]:flex',
       )}
     >
+      {!message.pending && (
+        <ActionButton
+          icon="reply"
+          label="Reply"
+          onClick={() => {
+            startReply(message.id)
+          }}
+        />
+      )}
       <ActionButton
         icon="copy"
         label="Copy message"

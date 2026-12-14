@@ -160,7 +160,7 @@ function EditorTab({
           : 'bg-tab text-tab-fg hover:text-tab-active-fg',
       )}
     >
-      <TabIcon language={tab.language} className="text-[14px] opacity-80" />
+      <TabIcon name={tab.title} language={tab.language} />
       {renaming ? (
         <RenameInput tab={tab} onDone={onRenameDone} />
       ) : (

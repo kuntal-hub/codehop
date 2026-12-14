@@ -3,6 +3,7 @@ import { Command } from 'cmdk'
 import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { Codicon } from '@/components/Codicon'
+import { TabIcon } from '@/components/editor/TabIcon'
 import { deleteRoom } from '@/lib/admin'
 import { copyLastMessage } from '@/lib/chat/chatActions'
 import { copyWithToast } from '@/lib/clipboard'
@@ -62,7 +63,8 @@ function Item({
   value,
   keywords,
 }: {
-  icon?: string
+  /** A codicon name, or an element such as a file icon. */
+  icon?: string | ReactNode
   children: ReactNode
   /** A shortcut id, or a literal label such as `Alt+1`. */
   shortcut?: string
@@ -79,7 +81,9 @@ function Item({
       onSelect={onSelect}
       className="data-[selected=true]:bg-focus flex h-[26px] cursor-default items-center gap-2 rounded-[3px] px-2 text-[13px] data-[selected=true]:text-white [@media(pointer:coarse)]:h-11"
     >
-      <span className="flex w-4 justify-center">{icon && <Codicon name={icon} />}</span>
+      <span className="flex w-4 justify-center">
+        {typeof icon === 'string' ? <Codicon name={icon} /> : icon}
+      </span>
       <span className="flex-1 truncate">{children}</span>
       {label !== null && <kbd className="text-muted font-sans text-xs">{label}</kbd>}
     </Command.Item>
@@ -303,7 +307,7 @@ function PageContent({
             key={tab.id}
             value={`Go to tab ${tab.title}`}
             keywords={[tab.title]}
-            icon="go-to-file"
+            icon={<TabIcon name={tab.title} language={tab.language} />}
             shortcut={i < 9 ? `${mac ? '⌥' : 'Alt+'}${String(i + 1)}` : undefined}
             onSelect={run(() => {
               setActiveTab(tab.id)

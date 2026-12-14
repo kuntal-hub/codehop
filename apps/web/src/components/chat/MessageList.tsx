@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { isMacPlatform } from '@/lib/shortcuts'
 import { useChat } from '@/store/chat'
@@ -65,6 +65,7 @@ export function MessageList() {
   const scroller = useRef<HTMLDivElement>(null)
   const [pinned, setPinned] = useState(true)
   const [seenLastId, setSeenLastId] = useState<string | undefined>(undefined)
+  const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
 
   const last = messages.at(-1)
   const lastId = last?.id
@@ -110,6 +111,8 @@ export function MessageList() {
                   showHeader={newDay || startsGroup(prev, m)}
                   isOwn={m.authorId === you && m.system !== true}
                   canModerate={isHost}
+                  replyTarget={m.replyTo === undefined ? undefined : byId.get(m.replyTo)}
+                  you={you}
                 />
               </Fragment>
             )

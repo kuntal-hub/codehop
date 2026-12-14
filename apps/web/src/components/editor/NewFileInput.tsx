@@ -42,7 +42,7 @@ export function NewFileInput({
 
   return (
     <div className={cn('flex min-w-0 items-center gap-1.5', className)} data-testid="new-file">
-      <TabIcon language={language} className="shrink-0 opacity-80" />
+      <TabIcon name={value} language={language} />
       <input
         ref={ref}
         aria-label="New file name"

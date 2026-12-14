@@ -9,7 +9,7 @@ import {
   type ExportPolicy,
   type RoomSettings,
 } from './protocol'
-import { utf8ByteLength } from './text'
+import { messageExcerpt, utf8ByteLength } from './text'
 
 /*
  * The room export (§10). Built in the browser from what it already holds. It carries names, chat
@@ -29,6 +29,8 @@ export const exportMessageSchema = z.object({
   editedAt: z.number().optional(),
   /** A server announcement (e.g. "Ben is now the host."). */
   system: z.literal(true).optional(),
+  /** Id of the message this one replies to (it may not be in the export). */
+  replyTo: ulidSchema.optional(),
 })
 
 export const exportTabSchema = z.object({
@@ -167,6 +169,7 @@ export interface MarkdownOptions {
 /** The chat transcript (also `chat.md` in the zip). */
 export function chatMarkdown(data: RoomExport, opts: MarkdownOptions = {}): string {
   const time = opts.formatTime ?? localDateTime
+  const byId = new Map(data.messages.map((m) => [m.id, m]))
   const parts: string[] = []
   for (const m of data.messages) {
     if (m.system) {
@@ -174,7 +177,14 @@ export function chatMarkdown(data: RoomExport, opts: MarkdownOptions = {}): stri
       continue
     }
     const edited = m.editedAt !== undefined ? ' (edited)' : ''
-    parts.push(`**${m.authorName}** · ${time(m.createdAt)}${edited}\n\n${m.text}`)
+    let quote = ''
+    if (m.replyTo !== undefined) {
+      const target = byId.get(m.replyTo)
+      quote = target
+        ? `> ↪ Reply to **${target.authorName}**: ${messageExcerpt(target.text)}\n\n`
+        : '> ↪ Reply to a message that isn’t in this export\n\n'
+    }
+    parts.push(`**${m.authorName}** · ${time(m.createdAt)}${edited}\n\n${quote}${m.text}`)
   }
   return parts.length > 0 ? `${parts.join('\n\n')}\n` : '_No messages._\n'
 }

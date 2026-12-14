@@ -1,6 +1,7 @@
 import { TAB_LANGUAGES, formatRoomCode, type RoomExport } from '@codeshare/shared'
 import { useState } from 'react'
 import { Codicon } from '@/components/Codicon'
+import { TabIcon } from '@/components/editor/TabIcon'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 
@@ -41,7 +42,7 @@ export function ImportDialog({
               <ul className="flex flex-col gap-0.5" data-testid="import-tabs">
                 {data.tabs.map((tab, i) => (
                   <li key={i} className="flex items-center gap-2">
-                    <Codicon name="file-code" className="text-muted" />
+                    <TabIcon name={tab.title} language={tab.language} />
                     <span className="truncate">{tab.title}</span>
                     <span className="text-muted ml-auto shrink-0 text-xs">
                       {TAB_LANGUAGES[tab.language].label}

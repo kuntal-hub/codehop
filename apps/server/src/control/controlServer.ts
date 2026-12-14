@@ -214,7 +214,7 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
         rooms.rename(conn, msg.name)
         return
       case 'chat:send':
-        reply(conn, msg.type, chat.send(conn, msg.id, msg.text))
+        reply(conn, msg.type, chat.send(conn, msg.id, msg.text, msg.replyTo))
         return
       case 'chat:edit':
         reply(conn, msg.type, chat.edit(conn, msg.id, msg.text))

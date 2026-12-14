@@ -1,7 +1,8 @@
-import type { ChatMessage, RoomView } from '@codeshare/shared'
+import type { ChatMessage, ClientMessageOf, RoomView } from '@codeshare/shared'
 import { toast } from 'sonner'
 import { monotonicFactory } from 'ulid'
 import { useChat } from '@/store/chat'
+import { shell } from '@/store/ui'
 import {
   applyDeleted,
   applyEdited,
@@ -20,16 +21,22 @@ const TYPING_SEND_INTERVAL_MS = 2000
 const TYPING_SHOW_MS = 5000
 let lastTypingSent = 0
 let chatRoomCode: string | null = null
+const FLASH_MS = 1600
+let flashTimer: ReturnType<typeof setTimeout> | undefined
 
 // ---------------------------------------------------------------------------
 // User actions
 // ---------------------------------------------------------------------------
 
-/** Adds the message locally as pending (⏳) and sends it now, or after reconnecting. */
+/**
+ * Adds the message locally as pending (⏳) and sends it now, or after reconnecting. A message
+ * written while replying is sent as a reply.
+ */
 export function sendChat(text: string): void {
   const { info, members } = useRoom.getState()
   if (!info) return
   const me = members.find((m) => m.memberId === info.you)
+  const { replyingTo } = useChat.getState()
   const entry: ChatEntry = {
     id: nextId(),
     authorId: info.you,
@@ -38,10 +45,49 @@ export function sendChat(text: string): void {
     createdAt: Date.now(),
     version: 1,
     pending: true,
+    ...(replyingTo !== null ? { replyTo: replyingTo } : {}),
   }
-  useChat.setState((s) => ({ messages: [...s.messages, entry] }))
-  control.send({ type: 'chat:send', id: entry.id, text })
+  useChat.setState((s) => ({ messages: [...s.messages, entry], replyingTo: null }))
+  control.send(sendFrame(entry))
   lastTypingSent = 0
+}
+
+function sendFrame(m: ChatEntry): ClientMessageOf<'chat:send'> {
+  return {
+    type: 'chat:send',
+    id: m.id,
+    text: m.text,
+    ...(m.replyTo !== undefined ? { replyTo: m.replyTo } : {}),
+  }
+}
+
+/** Starts a reply to `id` and puts the cursor in the chat input. */
+export function startReply(id: string): void {
+  const target = useChat.getState().messages.find((m) => m.id === id)
+  if (!target || target.deleted === true || target.system === true) return
+  useChat.setState({ replyingTo: id })
+  shell.focusChat()
+}
+
+export function cancelReply(): void {
+  useChat.setState({ replyingTo: null })
+}
+
+/** Scrolls the chat to message `id` and flashes it. False if it isn't in the list. */
+export function revealMessage(id: string): boolean {
+  const el = document.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`)
+  if (!el) return false
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  // One flash at a time; jumping again restarts it.
+  clearTimeout(flashTimer)
+  document.querySelector('.chat-flash')?.classList.remove('chat-flash')
+  requestAnimationFrame(() => {
+    el.classList.add('chat-flash')
+    flashTimer = setTimeout(() => {
+      el.classList.remove('chat-flash')
+    }, FLASH_MS)
+  })
+  return true
 }
 
 export function editChat(id: string, text: string): void {
@@ -116,7 +162,7 @@ export function onRoomJoined(state: RoomView, restoring = false): void {
   useChat.setState({ messages, queued: [], typing: {} })
 
   for (const m of messages) {
-    if (m.pending) control.send({ type: 'chat:send', id: m.id, text: m.text })
+    if (m.pending) control.send(sendFrame(m))
   }
   for (const op of local.queued) {
     control.send(
@@ -152,5 +198,5 @@ export function onTyping(memberId: string): void {
 
 export function resetChatState(): void {
   chatRoomCode = null
-  useChat.setState({ messages: [], queued: [], typing: {} })
+  useChat.setState({ messages: [], queued: [], typing: {}, replyingTo: null })
 }

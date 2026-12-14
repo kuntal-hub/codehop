@@ -73,13 +73,14 @@ export class ChatService {
       version: 1,
       deleted: false,
       system: true,
+      replyTo: undefined,
     }
     this.store(room, message)
     const view = toChatView(message)
     this.rooms.broadcast(room, () => ({ type: 'chat:message', message: view }))
   }
 
-  send(conn: Connection, id: string, text: string): Result {
+  send(conn: Connection, id: string, text: string, replyTo?: string): Result {
     const ctx = this.rooms.contextOf(conn)
     if (!ctx) return notInRoom
     const { room, member } = ctx
@@ -98,6 +99,9 @@ export class ChatService {
     }
     if (!this.budget.fits(utf8ByteLength(text))) return serverFull
 
+    // A reply keeps its link only to a message still in the history (deleted ones included, so
+    // the quote can say so). Announcements can't be replied to.
+    const target = replyTo === undefined ? undefined : room.messageIndex.get(replyTo)
     const message: StoredMessage = {
       id,
       authorId: member.memberId,
@@ -108,6 +112,7 @@ export class ChatService {
       version: 1,
       deleted: false,
       system: false,
+      replyTo: target && !target.system ? target.id : undefined,
     }
     this.store(room, message)
 
@@ -206,6 +211,7 @@ export class ChatService {
           version: incoming.version,
           deleted: dead.has(incoming.id) || room.tombstones.has(incoming.id),
           system: incoming.system === true,
+          replyTo: incoming.replyTo,
         }
         if (message.deleted) message.text = ''
         room.messages.push(message)
@@ -283,6 +289,7 @@ export class ChatService {
         version: m.editedAt !== undefined ? 2 : 1,
         deleted: false,
         system: false,
+        replyTo: m.replyTo,
       }
       room.messages.push(message)
       room.messageIndex.set(message.id, message)

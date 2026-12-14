@@ -58,6 +58,8 @@ export const importedMessageSchema = z.object({
   text: chatTextSchema,
   createdAt: z.number(),
   editedAt: z.number().optional(),
+  /** Id of the message this one replies to. */
+  replyTo: ulidSchema.optional(),
 })
 
 export const chatMessageSchema = z.object({
@@ -73,6 +75,11 @@ export const chatMessageSchema = z.object({
   deleted: z.literal(true).optional(),
   /** Announcement from the server (e.g. host changes); `authorId` is the member it is about. */
   system: z.literal(true).optional(),
+  /**
+   * Id of the message this one replies to. Clients look it up in their own history: it may have
+   * been edited, deleted or dropped from the history window since.
+   */
+  replyTo: ulidSchema.optional(),
 })
 
 export const tabLanguageSchema = z.enum(TAB_LANGUAGE_IDS)
@@ -289,7 +296,12 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('room:leave') }),
   z.object({ type: z.literal('heartbeat') }),
   z.object({ type: z.literal('me:rename'), name: displayNameSchema }),
-  z.object({ type: z.literal('chat:send'), id: ulidSchema, text: chatTextSchema }),
+  z.object({
+    type: z.literal('chat:send'),
+    id: ulidSchema,
+    text: chatTextSchema,
+    replyTo: ulidSchema.optional(),
+  }),
   z.object({ type: z.literal('chat:edit'), id: ulidSchema, text: chatTextSchema }),
   z.object({ type: z.literal('chat:delete'), id: ulidSchema }),
   z.object({ type: z.literal('chat:typing') }),
