@@ -1,4 +1,4 @@
-import { LIMITS, type RoomSettings } from '@codeshare/shared'
+import { isListed, LIMITS, type RoomSettings } from '@codeshare/shared'
 import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -306,6 +306,20 @@ function RoomSettingsSection({ settings, isHost }: { settings: RoomSettings; isH
           />
         </Row>
         {settings.exportPolicy.mode === 'selected' && <ExportAllowList settings={settings} />}
+        <Row label="Your people can see and join" htmlFor="setting-listed">
+          <Toggle
+            id="setting-listed"
+            checked={isListed(settings)}
+            onChange={(listed) => {
+              updateSettings({ listed })
+            }}
+          />
+        </Row>
+        <p className="text-muted px-5 text-[11px]">
+          {isListed(settings)
+            ? 'People you’ve met in your rooms see you’re hosting and can join (as set above).'
+            : 'Hidden: only people with the code or an invite can join.'}
+        </p>
       </section>
       <section>
         <h3 className="text-fg-strong px-5 pb-1 text-[11px] font-bold uppercase">Danger zone</h3>

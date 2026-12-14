@@ -32,12 +32,12 @@ import { control } from './connection'
 import { clearRoomSession, loadRoomSession, saveRoomSession } from './identity'
 import { startLifecycle } from './lifecycle'
 import {
-  onAcceptFailed,
   onInviteCancelled,
   onInviteReceived,
   onInviteStatus,
+  onPendingJoinFailed,
   suggestInvites,
-  takeAcceptedInvite,
+  takePendingJoin,
 } from './invites'
 import { onPresenceUpdate, startPresence, syncPresence } from './presence'
 import { batchBySize, buildSnapshot, chatBatches } from './restore'
@@ -313,13 +313,15 @@ function handleMessage(msg: ServerMessage): void {
       onTabsJoined(state)
       if (restoring) sendRestoredChat(state.code)
       if (importJob) runImport(importJob)
-      if (takeAcceptedInvite()) requestNavigation(`/room/${state.code}`)
+      if (takePendingJoin()) requestNavigation(`/room/${state.code}`)
       if (created) suggestInvites()
       return
     }
 
     case 'room:error':
-      if (msg.requestType === 'invite:accept') onAcceptFailed()
+      if (msg.requestType === 'invite:accept' || msg.requestType === 'room:join-person') {
+        onPendingJoinFailed()
+      }
       if (msg.requestType === 'room:restore') {
         restoringCode = null
         exitRoom(
@@ -398,6 +400,19 @@ function handleMessage(msg: ServerMessage): void {
 
     // --- ask to join (§5) ---
     case 'room:waiting':
+      if (takePendingJoin()) {
+        // Joining one of our people's room: now we know its code. Record it as the intent, so
+        // the room page doesn't ask again and a reconnect asks for this room.
+        // The server already took us out of any room we were in.
+        if (useRoom.getState().info) {
+          setJoinRequests([])
+          resetChatState()
+          resetTabs()
+          resetSentInvites()
+        }
+        useRoom.setState({ ...EMPTY_ROOM, intent: { kind: 'join', code: msg.code } })
+        requestNavigation(`/room/${msg.code}`)
+      }
       useRoom.setState({ waiting: true, reconnecting: false })
       return
     case 'room:denied':

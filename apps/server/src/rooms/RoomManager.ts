@@ -64,6 +64,8 @@ export interface RoomEvents {
   hostChanged: Set<
     (room: Room, host: Member, previous: Member | undefined, reason: HostChangeReason) => void
   >
+  /** The room's settings changed (host update, or a host restoring theirs). */
+  settingsChanged: Set<(room: Room) => void>
   /** A restore snapshot listed these tabs (some may be new to the room). */
   tabsRestored: Set<(room: Room, tabs: TabMeta[]) => void>
   /** The room is gone (deleted or idle). */
@@ -103,6 +105,7 @@ export class RoomManager {
     memberOffline: new Set(),
     memberRemoved: new Set(),
     hostChanged: new Set(),
+    settingsChanged: new Set(),
     tabsRestored: new Set(),
     roomDestroyed: new Set(),
   }
@@ -337,6 +340,7 @@ export class RoomManager {
     for (const ip of snap.blocked?.ips ?? []) room.blocked.ips.add(ip)
     const settings = room.settings
     this.broadcast(room, () => ({ type: 'room:settings', settings: structuredClone(settings) }))
+    for (const fn of this.events.settingsChanged) fn(room)
 
     // Anyone on the restored blocklist who got in before the host came back is removed now.
     for (const m of [...room.members.values()]) {
@@ -443,6 +447,7 @@ export class RoomManager {
     room.settings = mergeSettings(room.settings, input)
     const settings = room.settings
     this.broadcast(room, () => ({ type: 'room:settings', settings: structuredClone(settings) }))
+    for (const fn of this.events.settingsChanged) fn(room)
     this.opts.logger.event('room.settings', {})
 
     // Switching to "join instantly" lets in everyone who was waiting, while there's room.

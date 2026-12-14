@@ -125,12 +125,23 @@ export const roomSettingsSchema = z.object({
   maxParticipants: z.int().min(LIMITS.minParticipants).max(LIMITS.maxParticipants),
   joinMode: joinModeSchema,
   exportPolicy: exportPolicySchema,
+  /**
+   * The host's people may see that the host is in this room and join it (following the join
+   * mode). Missing means yes: rooms from older exports and snapshots stay listed.
+   */
+  listed: z.boolean().optional(),
 })
 
 export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
   maxParticipants: DEFAULT_MAX_PARTICIPANTS,
   joinMode: 'auto',
   exportPolicy: { mode: 'all', allowed: [] },
+  listed: true,
+}
+
+/** Whether the host's people may see and join this room (see `listed`). */
+export function isListed(settings: RoomSettings): boolean {
+  return settings.listed !== false
 }
 
 export const roleSchema = z.enum(['host', 'member'])
@@ -159,6 +170,8 @@ export const presenceEntrySchema = z.strictObject({
   status: presenceStatusSchema,
   /** Their current display name (only when not offline). */
   name: z.string().max(LIMITS.maxNameLength).optional(),
+  /** They host the room they are in, and it is listed: you may join it (`room:join-person`). */
+  joinable: z.literal(true).optional(),
 })
 
 /** Where a host's invitation stands, as the host sees it. */
@@ -312,6 +325,11 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     sessionToken: tokenSchema.optional(),
   }),
   z.object({ type: z.literal('room:join:cancel') }),
+  /**
+   * Join the room one of your people is hosting (see `joinable` in presence). Same as
+   * `room:join` from there: `ask` mode still asks the host.
+   */
+  z.object({ type: z.literal('room:join-person'), publicId: publicIdSchema }),
   /** Bring a room back after a server restart (§9), or join it if someone already did. */
   z.object({
     type: z.literal('room:restore'),

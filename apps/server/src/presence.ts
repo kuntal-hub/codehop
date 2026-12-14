@@ -1,6 +1,7 @@
-import type { PresenceEntry } from '@codeshare/shared'
+import { isListed, type PresenceEntry } from '@codeshare/shared'
 import type { RoomManager } from './rooms/RoomManager'
 import type { Connection, Member, Room } from './rooms/types'
+import { isHost } from './rooms/views'
 
 /** What one connection asked for with `presence:sync`. */
 interface Subscriber {
@@ -24,16 +25,24 @@ export class PresenceService {
   /** publicId → the connections following it. */
   private readonly watchers = new Map<string, Set<Connection>>()
 
-  constructor(rooms: RoomManager) {
+  constructor(private readonly rooms: RoomManager) {
     // Joining or leaving a room switches between "online" and "in a room".
-    const onMember = (_room: Room, member: Member) => {
-      if (member.publicId !== undefined) this.refresh(member.publicId)
+    const onMember = (_room: Room, member: Member | undefined) => {
+      if (member?.publicId !== undefined) this.refresh(member.publicId)
     }
     rooms.events.memberOnline.add(onMember)
     rooms.events.memberOffline.add(onMember)
     rooms.events.memberRemoved.add(onMember)
     rooms.events.roomDestroyed.add((room) => {
       for (const m of room.members.values()) if (m.publicId !== undefined) this.refresh(m.publicId)
+    })
+    // Whether a room can be joined follows who hosts it and its `listed` setting.
+    rooms.events.hostChanged.add((room, host, previous) => {
+      onMember(room, host)
+      onMember(room, previous)
+    })
+    rooms.events.settingsChanged.add((room) => {
+      onMember(room, room.members.get(room.hostMemberId))
     })
   }
 
@@ -115,29 +124,53 @@ export class PresenceService {
     })
   }
 
+  /**
+   * The room `conn`'s user may join through `publicId`: one they host and keep listed, as long as
+   * the two see each other. Undefined if there is none.
+   */
+  joinableRoomOf(conn: Connection, publicId: string): string | undefined {
+    const me = conn.publicId
+    if (me === undefined || !this.canReach(conn, publicId)) return undefined
+    for (const c of this.connectionsVisibleTo(publicId, me)) {
+      const code = this.hostedListedRoom(c)
+      if (code !== undefined) return code
+    }
+    return undefined
+  }
+
+  /** The code of the room `c` is in, if `c`'s user hosts it and it is listed. */
+  private hostedListedRoom(c: Connection): string | undefined {
+    const ctx = this.rooms.contextOf(c)
+    if (!ctx || !isHost(ctx.room, ctx.member) || !isListed(ctx.room.settings)) return undefined
+    return ctx.room.code
+  }
+
   /** How `publicId` looks to `viewer`: offline unless visible and following the viewer back. */
   private entryFor(publicId: string, viewer: string): PresenceEntry {
     let name: string | undefined
     let shown = false
     let inRoom = false
+    let joinable = false
     for (const c of this.byId.get(publicId) ?? []) {
       const sub = this.subs.get(c)
       if (!sub?.visible || !sub.watching.has(viewer)) continue
       shown = true
       name ??= c.name
       if (c.roomCode !== undefined) inRoom = true
+      if (!joinable && this.hostedListedRoom(c) !== undefined) joinable = true
     }
     if (!shown) return { publicId, status: 'offline' }
     return {
       publicId,
       status: inRoom ? 'in-room' : 'online',
       ...(name !== undefined ? { name } : {}),
+      ...(joinable ? { joinable: true as const } : {}),
     }
   }
 }
 
 function entryKey(e: PresenceEntry): string {
-  return `${e.status}\u0000${e.name ?? ''}`
+  return `${e.status}\u0000${e.name ?? ''}\u0000${e.joinable === true ? '1' : ''}`
 }
 
 function addTo(map: Map<string, Set<Connection>>, key: string, conn: Connection): void {

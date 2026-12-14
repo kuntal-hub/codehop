@@ -1,4 +1,4 @@
-import type { PresenceStatus } from '@codeshare/shared'
+import type { PresenceEntry, PresenceStatus } from '@codeshare/shared'
 import { useMemo, useState } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { Button } from '@/components/ui/button'
@@ -14,6 +14,7 @@ import {
 import { lastTogetherLabel, type Person } from '@/store/peopleModel'
 import { usePrefs } from '@/store/prefs'
 import { usePresence } from '@/store/presence'
+import { joinPerson } from '@/lib/invites'
 import { cn } from '@/lib/utils'
 
 const STATUS_LABEL: Record<PresenceStatus, string> = {
@@ -44,7 +45,17 @@ function relationLabel(p: Person): string {
   return p.hostedMe ? 'Hosted a room you joined' : 'Joined your room'
 }
 
-function PersonRow({ person, status }: { person: Person; status: PresenceStatus | undefined }) {
+function PersonRow({
+  person,
+  entry,
+  onJoin,
+}: {
+  person: Person
+  entry: PresenceEntry | undefined
+  onJoin: () => void
+}) {
+  const status = entry?.status
+  const joinable = entry?.joinable === true
   return (
     <li
       className="group hover:bg-list-hover flex items-center gap-2 rounded-[3px] px-2 py-1"
@@ -61,7 +72,7 @@ function PersonRow({ person, status }: { person: Person; status: PresenceStatus 
               className={cn('shrink-0 text-xs', status === 'offline' ? 'text-muted' : 'text-fg')}
               data-testid="person-status"
             >
-              {STATUS_LABEL[status]}
+              {joinable ? 'Hosting a room' : STATUS_LABEL[status]}
             </span>
           )}
         </div>
@@ -69,6 +80,11 @@ function PersonRow({ person, status }: { person: Person; status: PresenceStatus 
           {relationLabel(person)} · {lastTogetherLabel(person.lastTogether)}
         </div>
       </div>
+      {joinable && (
+        <Button title={`Join ${person.name}’s room (they may need to let you in)`} onClick={onJoin}>
+          Join
+        </Button>
+      )}
       <Menu
         trigger={
           <button
@@ -101,8 +117,11 @@ function PersonRow({ person, status }: { person: Person; status: PresenceStatus 
   )
 }
 
-/** "Your people" on the home page: who you met in rooms, kept in this browser only. */
-export function PeopleSection() {
+/**
+ * "Your people" on the home page: who you met in rooms, kept in this browser only.
+ * `beforeJoin` checks that a name is set before joining someone's room.
+ */
+export function PeopleSection({ beforeJoin }: { beforeJoin: () => boolean }) {
   const people = usePeople((s) => s.people)
   const blocked = usePeople((s) => s.blocked)
   const presence = usePresence((s) => s.byId)
@@ -156,7 +175,14 @@ export function PeopleSection() {
       ) : (
         <ul className="-mx-2 max-h-72 overflow-y-auto" aria-label="Your people">
           {sorted.map((p) => (
-            <PersonRow key={p.publicId} person={p} status={presence[p.publicId]?.status} />
+            <PersonRow
+              key={p.publicId}
+              person={p}
+              entry={presence[p.publicId]}
+              onJoin={() => {
+                if (beforeJoin()) joinPerson(p.publicId)
+              }}
+            />
           ))}
         </ul>
       )}

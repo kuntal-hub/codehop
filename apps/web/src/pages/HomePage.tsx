@@ -40,6 +40,7 @@ export function HomePage() {
   const [maxParticipants, setMaxParticipants] = useState(10)
   const [joinMode, setJoinMode] = useState<JoinMode>('auto')
   const [exportMode, setExportMode] = useState<'all' | 'none'>('all')
+  const [listed, setListed] = useState(true)
   const [nameError, setNameError] = useState(false)
   const [scanning, setScanning] = useState(false)
   const [importing, setImporting] = useState<RoomExport | null>(null)
@@ -76,6 +77,7 @@ export function HomePage() {
       ),
       joinMode,
       exportPolicy: { mode: exportMode, allowed: [] },
+      listed,
     }
     setCreating(true)
     createRoom(settings)
@@ -225,6 +227,17 @@ export function HomePage() {
                       <option value="none">Only me (host)</option>
                     </select>
                   </label>
+                  <label className="flex items-center justify-between gap-2">
+                    <span>Your people can see and join</span>
+                    <input
+                      type="checkbox"
+                      data-testid="create-listed"
+                      checked={listed}
+                      onChange={(e) => {
+                        setListed(e.target.checked)
+                      }}
+                    />
+                  </label>
                 </div>
               )}
 
@@ -277,7 +290,7 @@ export function HomePage() {
             </section>
           </div>
 
-          <PeopleSection />
+          <PeopleSection beforeJoin={requireName} />
         </div>
       </main>
       <StatusBar />

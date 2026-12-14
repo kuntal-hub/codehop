@@ -91,6 +91,7 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
     const invalidLimiter = new RateLimiter(config.rateLimits.invalidMessages)
     const presenceLimiter = new RateLimiter(PRESENCE_SYNC_LIMIT)
     const inviteLimiter = new RateLimiter(config.rateLimits.invites)
+    const joinPersonLimiter = new RateLimiter(JOIN_PERSON_LIMIT)
     let rateLimitNotified = false
     logger.event('control.open', { conn: conn.id, sockets: sockets.size })
 
@@ -136,6 +137,10 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
       }
       if (msg.type === 'invite:send' && !inviteLimiter.tryHit('s')) {
         conn.send(error('rate_limited', 'Too many invitations. Try again in a minute.', msg.type))
+        return
+      }
+      if (msg.type === 'room:join-person' && !joinPersonLimiter.tryHit('s')) {
+        conn.send(error('rate_limited', 'Too many attempts. Try again in a minute.', msg.type))
         return
       }
 
@@ -224,6 +229,17 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
       case 'room:restore:chat':
         reply(conn, msg.type, chat.restoreBatch(conn, msg.code, msg.messages, msg.tombstones))
         return
+      case 'room:join-person': {
+        const code = presence.joinableRoomOf(conn, msg.publicId)
+        if (code === undefined) {
+          conn.send(
+            error('not_found', 'They aren’t hosting a room you can join right now.', msg.type),
+          )
+          return
+        }
+        reply(conn, msg.type, rooms.join(conn, code, undefined))
+        return
+      }
       case 'room:join:cancel':
         rooms.cancelJoinRequest(conn)
         return
@@ -332,6 +348,9 @@ function error(
     ...(requestType !== undefined ? { requestType } : {}),
   }
 }
+
+/** `room:join-person` per socket. */
+const JOIN_PERSON_LIMIT = { limit: 10, windowMs: 60_000 }
 
 /** `presence:sync` per socket: sent on connect and whenever the list or the switch changes. */
 const PRESENCE_SYNC_LIMIT = { limit: 20, windowMs: 60_000 }

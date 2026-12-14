@@ -70,7 +70,13 @@ describe('presence', () => {
     await nextChange(ana)
 
     await ben.createRoom()
-    expect(await nextChange(ana)).toEqual({ publicId: pid(ben), status: 'in-room', name: 'Ben' })
+    // Ben hosts it, and rooms are listed by default: Ana may join (see joinPerson.test.ts).
+    expect(await nextChange(ana)).toEqual({
+      publicId: pid(ben),
+      status: 'in-room',
+      name: 'Ben',
+      joinable: true,
+    })
     ben.send({ type: 'room:leave' })
     expect(await nextChange(ana)).toEqual({ publicId: pid(ben), status: 'online', name: 'Ben' })
   })

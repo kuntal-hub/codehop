@@ -3,6 +3,8 @@ import { utf8ByteLength } from './text'
 import {
   chatTextSchema,
   clientMessageSchema,
+  DEFAULT_ROOM_SETTINGS,
+  isListed,
   memberViewSchema,
   parseClientMessage,
   parseServerMessage,
@@ -82,6 +84,21 @@ describe('settings', () => {
     expect(roomSettingsSchema.safeParse({ ...base, maxParticipants: 20 }).success).toBe(true)
     expect(roomSettingsSchema.safeParse({ ...base, maxParticipants: 1 }).success).toBe(false)
     expect(roomSettingsSchema.safeParse({ ...base, maxParticipants: 21 }).success).toBe(false)
+  })
+
+  it('rooms are listed unless switched off, also when the field is missing (older exports)', () => {
+    const base = {
+      maxParticipants: 10,
+      joinMode: 'auto' as const,
+      exportPolicy: { mode: 'all' as const, allowed: [] },
+    }
+    expect(roomSettingsSchema.parse(base).listed).toBeUndefined()
+    expect(isListed(base)).toBe(true)
+    expect(isListed({ ...base, listed: true })).toBe(true)
+    expect(isListed({ ...base, listed: false })).toBe(false)
+    expect(isListed(DEFAULT_ROOM_SETTINGS)).toBe(true)
+    // A partial update without `listed` must not switch it back on.
+    expect(roomSettingsSchema.partial().parse({ joinMode: 'ask' })).toEqual({ joinMode: 'ask' })
   })
 })
 

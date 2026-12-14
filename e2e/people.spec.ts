@@ -1,6 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
 import { createRoom, joinByLink, newPage } from './helpers'
 
+/** The toast area (sonner's notifications region). */
+function toast(page: Page) {
+  return page.getByRole('region', { name: /Notifications/ })
+}
+
 /** Names in the home page's "Your people" list. */
 async function peopleNames(page: Page): Promise<string[]> {
   await page.goto('/')
@@ -59,9 +64,10 @@ test('the host invites one of their people, who joins without approval', async (
   await row.getByRole('button', { name: 'Invite' }).click()
   await expect(row.getByTestId('invite-note')).toContainText('Invited')
 
-  // Ben gets a toast and joins straight in.
+  // Ben gets a toast and joins straight in. (His home page also offers Join on Ana's row,
+  // since her room is listed; this test uses the invitation.)
   await expect(ben.getByText('Ana invited you to a room')).toBeVisible()
-  await ben.getByRole('button', { name: 'Join', exact: true }).click()
+  await toast(ben).getByRole('button', { name: 'Join', exact: true }).click()
   await expect(ben).toHaveURL(`/room/${second}`)
   await expect(ana.getByTestId('status-members')).toContainText('2/')
   await expect(ana.getByTestId('join-request')).toHaveCount(0)
@@ -81,7 +87,7 @@ test('accepting an invite from inside another room moves you over', async ({ bro
   await ben.getByRole('button', { name: 'Create room' }).click()
   await expect(ben).toHaveURL(/\/room\//)
   const benOnAna = ana.getByTestId('person-row').filter({ hasText: 'Ben' })
-  await expect(benOnAna.getByTestId('person-status')).toHaveText('In a room')
+  await expect(benOnAna.getByTestId('person-status')).toHaveText('Hosting a room')
   await ana.getByRole('button', { name: 'Create room' }).click()
   await expect(ana).toHaveURL(/\/room\//)
   const target = new URL(ana.url()).pathname.split('/').pop() ?? ''
@@ -118,6 +124,59 @@ test('declining an invite tells the host', async ({ browser }) => {
   await expect(ben).toHaveURL('/')
 })
 
+test('joining the room one of your people hosts', async ({ browser }) => {
+  const ana = await newPage(browser)
+  const first = await createRoom(ana, 'Ana')
+  const ben = await newPage(browser)
+  await joinByLink(ben, first, 'Ben')
+  await expect(ana.getByTestId('status-members')).toContainText('2/')
+  await peopleNames(ana)
+  await peopleNames(ben)
+
+  // Ana hosts a new "ask me first" room; Ben sees it and asks to join.
+  await ana.getByRole('button', { name: 'Room settings' }).click()
+  await ana.getByLabel('Ask me first').check()
+  await ana.getByRole('button', { name: 'Create room' }).click()
+  await expect(ana).toHaveURL(/\/room\//)
+  const code = new URL(ana.url()).pathname.split('/').pop() ?? ''
+
+  const anaOnBen = ben.getByTestId('person-row').filter({ hasText: 'Ana' })
+  await expect(anaOnBen.getByTestId('person-status')).toHaveText('Hosting a room')
+  await anaOnBen.getByRole('button', { name: 'Join' }).click()
+  await expect(ben).toHaveURL(`/room/${code}`)
+  await expect(ben.getByTestId('room-waiting')).toBeVisible()
+
+  await ana.getByTestId('activity-people').click()
+  await ana.getByTestId('join-request').getByRole('button', { name: 'Approve' }).click()
+  await expect(ben.getByTestId('status-members')).toContainText('2/')
+
+  // The host hides the room: Ben (now back home) no longer sees it as joinable.
+  await ben.goto('/')
+  await expect(anaOnBen.getByTestId('person-status')).toHaveText('Hosting a room')
+  await ana.getByTestId('activity-settings').click()
+  await ana.getByTestId('setting-listed').uncheck()
+  await expect(anaOnBen.getByTestId('person-status')).toHaveText('In a room')
+  await expect(anaOnBen.getByRole('button', { name: 'Join' })).toHaveCount(0)
+})
+
+test('a room created hidden is not joinable', async ({ browser }) => {
+  const ana = await newPage(browser)
+  const first = await createRoom(ana, 'Ana')
+  const ben = await newPage(browser)
+  await joinByLink(ben, first, 'Ben')
+  await expect(ana.getByTestId('status-members')).toContainText('2/')
+  await peopleNames(ana)
+  await peopleNames(ben)
+
+  await ana.getByRole('button', { name: 'Room settings' }).click()
+  await ana.getByTestId('create-listed').uncheck()
+  await ana.getByRole('button', { name: 'Create room' }).click()
+  await expect(ana).toHaveURL(/\/room\//)
+  const anaOnBen = ben.getByTestId('person-row').filter({ hasText: 'Ana' })
+  await expect(anaOnBen.getByTestId('person-status')).toHaveText('In a room')
+  await expect(anaOnBen.getByRole('button', { name: 'Join' })).toHaveCount(0)
+})
+
 test('your people show as online, in a room, or offline', async ({ browser }) => {
   const ana = await newPage(browser)
   const code = await createRoom(ana, 'Ana')
@@ -135,10 +194,10 @@ test('your people show as online, in a room, or offline', async ({ browser }) =>
     ben.getByTestId('person-row').filter({ hasText: 'Ana' }).getByTestId('person-status'),
   ).toHaveText('Online')
 
-  // Ben starts a room of his own.
+  // Ben starts a room of his own (listed by default, so Ana could join it).
   await ben.getByRole('button', { name: 'Create room' }).click()
   await expect(ben).toHaveURL(/\/room\//)
-  await expect(benOnAna.getByTestId('person-status')).toHaveText('In a room')
+  await expect(benOnAna.getByTestId('person-status')).toHaveText('Hosting a room')
 
   // Back home, Ben turns on "Appear offline": Ana sees him offline, he still sees her.
   await ben.goto('/')

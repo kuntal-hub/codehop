@@ -14,8 +14,11 @@ import { control } from './connection'
  * joining.
  */
 
-/** An invitation we accepted and whose `room:joined` hasn't arrived yet. */
-let accepting: string | null = null
+/**
+ * A join we started without knowing the room code (accepting an invitation, or joining the room
+ * one of our people hosts), until its `room:joined` or `room:waiting` tells us the code.
+ */
+let pendingJoin: 'invite' | 'person' | null = null
 
 function connected(): boolean {
   if (useConnection.getState().status === 'connected') return true
@@ -28,23 +31,31 @@ export function sendInvite(publicId: string): void {
 }
 
 export function acceptInvite(inviteId: string): void {
-  if (connected() && control.send({ type: 'invite:accept', inviteId })) accepting = inviteId
+  if (connected() && control.send({ type: 'invite:accept', inviteId })) pendingJoin = 'invite'
 }
 
 export function declineInvite(inviteId: string): void {
   control.send({ type: 'invite:decline', inviteId })
 }
 
-/** Whether the room we just joined came from accepting an invitation (and forgets it). */
-export function takeAcceptedInvite(): boolean {
-  const was = accepting !== null
-  accepting = null
+/** Joins the room one of our people hosts (their room's join mode applies). */
+export function joinPerson(publicId: string): void {
+  if (connected() && control.send({ type: 'room:join-person', publicId })) pendingJoin = 'person'
+}
+
+/**
+ * Whether the room we just joined (or are waiting for) came from an invitation or from one of
+ * our people, so the app should go there. Forgets it.
+ */
+export function takePendingJoin(): boolean {
+  const was = pendingJoin !== null
+  pendingJoin = null
   return was
 }
 
-/** Accepting failed (the server said why, in a toast). */
-export function onAcceptFailed(): void {
-  accepting = null
+/** That join failed (the server said why, in a toast). */
+export function onPendingJoinFailed(): void {
+  pendingJoin = null
 }
 
 export function onInviteReceived(msg: ServerMessageOf<'invite:received'>): void {
