@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { Toaster } from 'sonner'
+import { NavigationRequests } from '@/components/NavigationRequests'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { HomePage } from '@/pages/HomePage'
 import { JoinLinkPage } from '@/pages/JoinLinkPage'
@@ -11,6 +12,7 @@ export function App() {
   return (
     <TooltipProvider delayDuration={500}>
       <BrowserRouter>
+        <NavigationRequests />
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/r/:code" element={<JoinLinkPage />} />

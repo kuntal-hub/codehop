@@ -21,6 +21,8 @@ export const DEFAULT_MAX_PARTICIPANTS = 10
 export const HOST_TRANSFER_DELAY_MS = 60_000
 export const LOCK_RELEASE_DELAY_MS = 60_000
 export const JOIN_REQUEST_TTL_MS = 120_000
+/** How long a host's invitation to one of their people stays open. */
+export const INVITE_TTL_MS = 120_000
 
 /** App-level heartbeat while the page is visible (§9). */
 export const HEARTBEAT_INTERVAL_MS = 4 * 60_000

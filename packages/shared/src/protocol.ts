@@ -38,6 +38,9 @@ export const hostSecretSchema = z.string().regex(/^\d{1,9}\.[A-Za-z0-9_-]{43}$/)
 /** Id of a pending join request (12 random bytes, base64url). */
 export const requestIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16}$/)
 
+/** Id of a host's pending invitation (12 random bytes, base64url). */
+export const inviteIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16}$/)
+
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/
 
@@ -157,6 +160,9 @@ export const presenceEntrySchema = z.strictObject({
   /** Their current display name (only when not offline). */
   name: z.string().max(LIMITS.maxNameLength).optional(),
 })
+
+/** Where a host's invitation stands, as the host sees it. */
+export const inviteStatusSchema = z.enum(['pending', 'accepted', 'declined', 'expired'])
 
 // ---------------------------------------------------------------------------
 // Views (what the server sends about a room). Non-host views are strict objects
@@ -336,6 +342,11 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     people: z.array(publicIdSchema).max(MAX_PEOPLE),
     visible: z.boolean(),
   }),
+  /** Host only: invite one of your people who is online (and sees you) to this room. */
+  z.object({ type: z.literal('invite:send'), to: publicIdSchema }),
+  /** Joins the room you were invited to, without the host's approval. */
+  z.object({ type: z.literal('invite:accept'), inviteId: inviteIdSchema }),
+  z.object({ type: z.literal('invite:decline'), inviteId: inviteIdSchema }),
   z.object({
     type: z.literal('chat:send'),
     id: ulidSchema,
@@ -448,6 +459,23 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('presence:update'),
     people: z.array(presenceEntrySchema).max(MAX_PEOPLE),
   }),
+  /** One of your people invites you to their room (the code comes only once you accept). */
+  z.object({
+    type: z.literal('invite:received'),
+    inviteId: inviteIdSchema,
+    fromName: z.string().max(LIMITS.maxNameLength),
+    fromPublicId: publicIdSchema,
+    expiresAt: z.number(),
+  }),
+  /** The invitation is gone: expired, answered in another tab, replaced, or the room ended. */
+  z.object({ type: z.literal('invite:cancelled'), inviteId: inviteIdSchema }),
+  /** To the host who sent it: where an invitation stands. */
+  z.object({
+    type: z.literal('invite:status'),
+    to: publicIdSchema,
+    status: inviteStatusSchema,
+    expiresAt: z.number().optional(),
+  }),
 ])
 
 // ---------------------------------------------------------------------------
@@ -471,6 +499,7 @@ export type Role = z.infer<typeof roleSchema>
 export type PublicId = z.infer<typeof publicIdSchema>
 export type PresenceStatus = z.infer<typeof presenceStatusSchema>
 export type PresenceEntry = z.infer<typeof presenceEntrySchema>
+export type InviteStatus = z.infer<typeof inviteStatusSchema>
 export type MemberView = z.infer<typeof memberViewSchema>
 export type HostMemberView = z.infer<typeof hostMemberViewSchema>
 export type RoomView = z.infer<typeof roomViewSchema>

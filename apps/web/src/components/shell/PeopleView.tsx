@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
 import { approveRequest, denyRequest, makeHost, removeMember } from '@/lib/admin'
+import { InviteSection } from './InviteSection'
 import { cn } from '@/lib/utils'
 import { useRoom } from '@/store/room'
 import type { MemberInfo } from '@/store/roomModel'
@@ -224,6 +225,7 @@ export function PeopleView() {
           </ul>
         </section>
       )}
+      {isHostViewer && <InviteSection />}
       <p className="text-muted px-5 pb-2 text-xs">
         {online} online{max !== undefined ? ` · max ${String(max)}` : ''}
       </p>

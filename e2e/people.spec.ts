@@ -33,6 +33,91 @@ test('hosts and members remember each other, members never each other', async ({
   await expect(ben.getByTestId('person-row')).toHaveCount(0)
 })
 
+test('the host invites one of their people, who joins without approval', async ({ browser }) => {
+  const ana = await newPage(browser)
+  const first = await createRoom(ana, 'Ana')
+  const ben = await newPage(browser)
+  await joinByLink(ben, first, 'Ben')
+  await expect(ana.getByTestId('status-members')).toContainText('2/')
+
+  // Both go home; Ana waits until she sees Ben online, then opens an "ask me first" room.
+  await peopleNames(ben)
+  await peopleNames(ana)
+  const benOnAna = ana.getByTestId('person-row').filter({ hasText: 'Ben' })
+  await expect(benOnAna.getByTestId('person-status')).toHaveText('Online')
+  await ana.getByRole('button', { name: 'Room settings' }).click()
+  await ana.getByLabel('Ask me first').check()
+  await ana.getByRole('button', { name: 'Create room' }).click()
+  await expect(ana).toHaveURL(/\/room\//)
+  const second = new URL(ana.url()).pathname.split('/').pop() ?? ''
+  expect(second).not.toBe(first)
+
+  // "1 of your people is online" → Invite opens the people panel.
+  await expect(ana.getByText('1 of your people is online')).toBeVisible()
+  await ana.getByRole('button', { name: 'Invite', exact: true }).click()
+  const row = ana.getByTestId('invite-row').filter({ hasText: 'Ben' })
+  await row.getByRole('button', { name: 'Invite' }).click()
+  await expect(row.getByTestId('invite-note')).toContainText('Invited')
+
+  // Ben gets a toast and joins straight in.
+  await expect(ben.getByText('Ana invited you to a room')).toBeVisible()
+  await ben.getByRole('button', { name: 'Join', exact: true }).click()
+  await expect(ben).toHaveURL(`/room/${second}`)
+  await expect(ana.getByTestId('status-members')).toContainText('2/')
+  await expect(ana.getByTestId('join-request')).toHaveCount(0)
+  await expect(ana.getByTestId('invite-row')).toHaveCount(0)
+})
+
+test('accepting an invite from inside another room moves you over', async ({ browser }) => {
+  const ana = await newPage(browser)
+  const first = await createRoom(ana, 'Ana')
+  const ben = await newPage(browser)
+  await joinByLink(ben, first, 'Ben')
+  await expect(ana.getByTestId('status-members')).toContainText('2/')
+  await peopleNames(ben)
+  await peopleNames(ana)
+
+  // Ben is busy in a room of his own when Ana invites him.
+  await ben.getByRole('button', { name: 'Create room' }).click()
+  await expect(ben).toHaveURL(/\/room\//)
+  const benOnAna = ana.getByTestId('person-row').filter({ hasText: 'Ben' })
+  await expect(benOnAna.getByTestId('person-status')).toHaveText('In a room')
+  await ana.getByRole('button', { name: 'Create room' }).click()
+  await expect(ana).toHaveURL(/\/room\//)
+  const target = new URL(ana.url()).pathname.split('/').pop() ?? ''
+  await ana.getByRole('button', { name: 'Invite', exact: true }).click()
+  await ana.getByTestId('invite-row').getByRole('button', { name: 'Invite' }).click()
+
+  await expect(ben.getByText('Joining leaves the room you’re in now.')).toBeVisible()
+  await ben.getByRole('button', { name: 'Join', exact: true }).click()
+  await expect(ben).toHaveURL(`/room/${target}`)
+  await expect(ben.getByTestId('status-members')).toContainText('2/')
+  await expect(ana.getByTestId('status-members')).toContainText('2/')
+})
+
+test('declining an invite tells the host', async ({ browser }) => {
+  const ana = await newPage(browser)
+  const first = await createRoom(ana, 'Ana')
+  const ben = await newPage(browser)
+  await joinByLink(ben, first, 'Ben')
+  await expect(ana.getByTestId('status-members')).toContainText('2/')
+  await peopleNames(ben)
+  await peopleNames(ana)
+  await expect(
+    ana.getByTestId('person-row').filter({ hasText: 'Ben' }).getByTestId('person-status'),
+  ).toHaveText('Online')
+  await ana.getByRole('button', { name: 'Create room' }).click()
+  await expect(ana).toHaveURL(/\/room\//)
+  await ana.getByRole('button', { name: 'Invite', exact: true }).click()
+  const row = ana.getByTestId('invite-row').filter({ hasText: 'Ben' })
+  await row.getByRole('button', { name: 'Invite' }).click()
+
+  await ben.getByRole('button', { name: 'Decline', exact: true }).click()
+  await expect(row.getByTestId('invite-note')).toHaveText('Declined')
+  await expect(row.getByRole('button', { name: 'Invite again' })).toBeEnabled()
+  await expect(ben).toHaveURL('/')
+})
+
 test('your people show as online, in a room, or offline', async ({ browser }) => {
   const ana = await newPage(browser)
   const code = await createRoom(ana, 'Ana')

@@ -91,6 +91,30 @@ export class PresenceService {
     }
   }
 
+  /**
+   * Whether `conn` and `publicId` see each other: `conn` follows them, and they are visible and
+   * follow `conn`'s user back. Invitations need this.
+   */
+  canReach(conn: Connection, publicId: string): boolean {
+    const me = conn.publicId
+    const sub = this.subs.get(conn)
+    if (me === undefined || !sub?.watching.has(publicId)) return false
+    return this.entryFor(publicId, me).status !== 'offline'
+  }
+
+  /** Every subscribed connection of `publicId`. */
+  connectionsOf(publicId: string): Connection[] {
+    return [...(this.byId.get(publicId) ?? [])]
+  }
+
+  /** The connections of `publicId` that `viewer` may reach (visible, and following `viewer`). */
+  connectionsVisibleTo(publicId: string, viewer: string): Connection[] {
+    return [...(this.byId.get(publicId) ?? [])].filter((c) => {
+      const sub = this.subs.get(c)
+      return sub?.visible === true && sub.watching.has(viewer)
+    })
+  }
+
   /** How `publicId` looks to `viewer`: offline unless visible and following the viewer back. */
   private entryFor(publicId: string, viewer: string): PresenceEntry {
     let name: string | undefined

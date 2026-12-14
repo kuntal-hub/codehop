@@ -9,12 +9,14 @@ import {
 import { toast } from 'sonner'
 import { useChat } from '@/store/chat'
 import { inRestoreWindow, useConnection } from '@/store/connection'
+import { resetSentInvites } from '@/store/invites'
 import { rememberMeetings } from '@/store/people'
 import { meetingsInRoom } from '@/store/peopleModel'
 import { usePrefs } from '@/store/prefs'
 import { EMPTY_ROOM, useRoom, type RoomError } from '@/store/room'
 import { applyHostChange, removeMember, roomInfoFromView, upsertMember } from '@/store/roomModel'
 import { useTabs } from '@/store/tabs'
+import { requestNavigation } from '@/store/ui'
 import { onJoinRequest, onJoinRequestResolved, setJoinRequests } from './admin'
 import {
   onChatDeleted,
@@ -29,6 +31,14 @@ import { canExportNow, collectExport } from './export/exportRoom'
 import { control } from './connection'
 import { clearRoomSession, loadRoomSession, saveRoomSession } from './identity'
 import { startLifecycle } from './lifecycle'
+import {
+  onAcceptFailed,
+  onInviteCancelled,
+  onInviteReceived,
+  onInviteStatus,
+  suggestInvites,
+  takeAcceptedInvite,
+} from './invites'
 import { onPresenceUpdate, startPresence, syncPresence } from './presence'
 import { batchBySize, buildSnapshot, chatBatches } from './restore'
 import {
@@ -141,6 +151,7 @@ function exitRoom(error: RoomError | null, opts: { keepSession?: boolean } = {})
   useRoom.setState({ ...EMPTY_ROOM, error })
   resetChatState()
   resetTabs()
+  resetSentInvites()
 }
 
 function resetFlow(): void {
@@ -274,6 +285,9 @@ function handleMessage(msg: ServerMessage): void {
 
     case 'room:joined': {
       const { state } = msg
+      const before = useRoom.getState()
+      const created = before.intent?.kind === 'create'
+      if (before.info?.code !== state.code) resetSentInvites()
       const restoring = restoringCode === state.code
       const importJob = pendingImport
       resetFlow()
@@ -299,10 +313,13 @@ function handleMessage(msg: ServerMessage): void {
       onTabsJoined(state)
       if (restoring) sendRestoredChat(state.code)
       if (importJob) runImport(importJob)
+      if (takeAcceptedInvite()) requestNavigation(`/room/${state.code}`)
+      if (created) suggestInvites()
       return
     }
 
     case 'room:error':
+      if (msg.requestType === 'invite:accept') onAcceptFailed()
       if (msg.requestType === 'room:restore') {
         restoringCode = null
         exitRoom(
@@ -368,6 +385,15 @@ function handleMessage(msg: ServerMessage): void {
       return
     case 'presence:update':
       onPresenceUpdate(msg.people)
+      return
+    case 'invite:received':
+      onInviteReceived(msg)
+      return
+    case 'invite:cancelled':
+      onInviteCancelled(msg.inviteId)
+      return
+    case 'invite:status':
+      onInviteStatus(msg)
       return
 
     // --- ask to join (§5) ---

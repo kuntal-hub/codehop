@@ -6,6 +6,7 @@ import type { ServerConfig } from '../config'
 import { derivePublicId } from '../crypto'
 import { deviceLabelFromUserAgent } from '../deviceLabel'
 import { getClientIp } from '../ip'
+import { InviteService } from '../invites'
 import { PresenceService } from '../presence'
 import type { Logger } from '../log'
 import { RateLimiter } from '../rateLimit'
@@ -40,6 +41,7 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
   const wss = new WebSocketServer({ noServer: true, maxPayload: config.maxPayloadBytes })
   const chat = new ChatService(rooms, deps.budget, logger)
   const presence = new PresenceService(rooms)
+  const invites = new InviteService(rooms, presence, logger, { ttlMs: config.inviteTtlMs })
 
   // Per-IP limiters (§5) shared by all sockets.
   const createLimiter = new RateLimiter(config.rateLimits.roomCreates)
@@ -88,6 +90,7 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
     const bulkLimiter = new RateLimiter(BULK_CHAT_LIMIT)
     const invalidLimiter = new RateLimiter(config.rateLimits.invalidMessages)
     const presenceLimiter = new RateLimiter(PRESENCE_SYNC_LIMIT)
+    const inviteLimiter = new RateLimiter(config.rateLimits.invites)
     let rateLimitNotified = false
     logger.event('control.open', { conn: conn.id, sockets: sockets.size })
 
@@ -129,6 +132,10 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
       const msg = parsed.value
       if (msg.type === 'presence:sync' && !presenceLimiter.tryHit('s')) {
         conn.send(error('rate_limited', 'Too many presence updates.', msg.type))
+        return
+      }
+      if (msg.type === 'invite:send' && !inviteLimiter.tryHit('s')) {
+        conn.send(error('rate_limited', 'Too many invitations. Try again in a minute.', msg.type))
         return
       }
 
@@ -232,6 +239,15 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
       case 'presence:sync':
         presence.sync(conn, msg.people, msg.visible)
         return
+      case 'invite:send':
+        reply(conn, msg.type, invites.send(conn, msg.to))
+        return
+      case 'invite:accept':
+        reply(conn, msg.type, invites.accept(conn, msg.inviteId))
+        return
+      case 'invite:decline':
+        reply(conn, msg.type, invites.decline(conn, msg.inviteId))
+        return
       case 'chat:send':
         reply(conn, msg.type, chat.send(conn, msg.id, msg.text, msg.replyTo))
         return
@@ -293,6 +309,7 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
     },
     close() {
       clearInterval(pingTimer)
+      invites.dispose()
       for (const ws of sockets.keys()) ws.terminate()
       wss.close()
     },

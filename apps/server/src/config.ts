@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import {
   HOST_TRANSFER_DELAY_MS,
+  INVITE_TTL_MS,
   JOIN_REQUEST_TTL_MS,
   LOCK_RELEASE_DELAY_MS,
 } from '@codeshare/shared'
@@ -70,7 +71,11 @@ export interface ServerConfig {
   hostTransferMs: number
   /** Lifetime of an `ask`-mode join request. */
   joinRequestTtlMs: number
+  /** Lifetime of a host's invitation to one of their people. */
+  inviteTtlMs: number
   rateLimits: {
+    /** Invitations sent per socket. */
+    invites: RateLimitConfig
     /** Room creations per IP (§5). */
     roomCreates: RateLimitConfig
     /** Failed room-code attempts per IP (§5). */
@@ -108,7 +113,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     lockReleaseMs: LOCK_RELEASE_DELAY_MS,
     hostTransferMs: HOST_TRANSFER_DELAY_MS,
     joinRequestTtlMs: JOIN_REQUEST_TTL_MS,
+    inviteTtlMs: INVITE_TTL_MS,
     rateLimits: {
+      invites: { limit: 10, windowMs: 60_000 },
       roomCreates: { limit: parsed.ROOM_CREATE_LIMIT_PER_MIN, windowMs: 60_000 },
       failedJoins: { limit: 10, windowMs: 60_000 },
       joinRequests: { limit: parsed.JOIN_REQUEST_LIMIT_PER_MIN, windowMs: 60_000 },

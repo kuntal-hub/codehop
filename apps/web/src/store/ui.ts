@@ -8,6 +8,8 @@ interface UiState {
   paletteOpen: boolean
   /** The terminal panel is on screen. */
   terminalOpen: boolean
+  /** A page the app should go to (asked for by code outside React, e.g. an accepted invite). */
+  navigateTo: string | null
 }
 
 /** Room-wide UI state shared by the activity bar, the command palette and the mobile bar. */
@@ -15,7 +17,12 @@ export const useUi = create<UiState>(() => ({
   shareOpen: false,
   paletteOpen: false,
   terminalOpen: false,
+  navigateTo: null,
 }))
+
+export function requestNavigation(path: string): void {
+  useUi.setState({ navigateTo: path })
+}
 
 export function setShareOpen(open: boolean): void {
   useUi.setState({ shareOpen: open })

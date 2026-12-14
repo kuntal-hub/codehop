@@ -172,7 +172,8 @@ export class RoomManager {
     return ok
   }
 
-  join(conn: Connection, code: string, sessionToken: string | undefined): Result {
+  /** `invited`: the host invited this person, so `ask` mode doesn't apply. */
+  join(conn: Connection, code: string, sessionToken: string | undefined, invited = false): Result {
     if (conn.clientId === undefined || conn.name === undefined) return helloRequired()
     const room = this.rooms.get(code)
     if (!room) return notFound
@@ -198,8 +199,8 @@ export class RoomManager {
       return { ok: false, code: 'full', message: 'This room is full.' }
     }
 
-    // Members coming back (refresh, reconnect, second tab) never need approval.
-    if (existing === undefined && room.settings.joinMode === 'ask') {
+    // Members coming back (refresh, reconnect, second tab) and invited people never need approval.
+    if (existing === undefined && room.settings.joinMode === 'ask' && !invited) {
       return this.requestToJoin(room, conn, memberId)
     }
 

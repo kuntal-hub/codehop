@@ -1,0 +1,105 @@
+import type { ServerMessageOf } from '@codeshare/shared'
+import { toast } from 'sonner'
+import { useConnection } from '@/store/connection'
+import { setSentInvite } from '@/store/invites'
+import { usePeople } from '@/store/people'
+import { usePresence } from '@/store/presence'
+import { useRoom } from '@/store/room'
+import { shell } from '@/store/ui'
+import { control } from './connection'
+
+/*
+ * Host invitations (step 3 of "your people"). The host invites people who are online; they get a
+ * toast with Join / Decline. Joining needs no approval, and the room code is only learned on
+ * joining.
+ */
+
+/** An invitation we accepted and whose `room:joined` hasn't arrived yet. */
+let accepting: string | null = null
+
+function connected(): boolean {
+  if (useConnection.getState().status === 'connected') return true
+  toast.error("You're offline. Try again once you're reconnected.")
+  return false
+}
+
+export function sendInvite(publicId: string): void {
+  if (connected()) control.send({ type: 'invite:send', to: publicId })
+}
+
+export function acceptInvite(inviteId: string): void {
+  if (connected() && control.send({ type: 'invite:accept', inviteId })) accepting = inviteId
+}
+
+export function declineInvite(inviteId: string): void {
+  control.send({ type: 'invite:decline', inviteId })
+}
+
+/** Whether the room we just joined came from accepting an invitation (and forgets it). */
+export function takeAcceptedInvite(): boolean {
+  const was = accepting !== null
+  accepting = null
+  return was
+}
+
+/** Accepting failed (the server said why, in a toast). */
+export function onAcceptFailed(): void {
+  accepting = null
+}
+
+export function onInviteReceived(msg: ServerMessageOf<'invite:received'>): void {
+  const inRoom = useRoom.getState().info !== null
+  toast(`${msg.fromName} invited you to a room`, {
+    id: `invite-${msg.inviteId}`,
+    ...(inRoom ? { description: 'Joining leaves the room you’re in now.' } : {}),
+    duration: Math.max(1000, msg.expiresAt - Date.now()),
+    action: {
+      label: 'Join',
+      onClick: () => {
+        acceptInvite(msg.inviteId)
+      },
+    },
+    cancel: {
+      label: 'Decline',
+      onClick: () => {
+        declineInvite(msg.inviteId)
+      },
+    },
+  })
+}
+
+export function onInviteCancelled(inviteId: string): void {
+  toast.dismiss(`invite-${inviteId}`)
+}
+
+export function onInviteStatus(msg: ServerMessageOf<'invite:status'>): void {
+  setSentInvite(msg.to, {
+    status: msg.status,
+    ...(msg.expiresAt !== undefined ? { expiresAt: msg.expiresAt } : {}),
+  })
+}
+
+/** How many of your people are online now (in a room or not). */
+export function onlinePeopleCount(): number {
+  const { byId } = usePresence.getState()
+  return usePeople.getState().people.filter((p) => {
+    const s = byId[p.publicId]?.status
+    return s === 'online' || s === 'in-room'
+  }).length
+}
+
+/** After creating a room: point the host at the people they could invite. */
+export function suggestInvites(): void {
+  const n = onlinePeopleCount()
+  if (n === 0) return
+  toast(`${String(n)} of your people ${n === 1 ? 'is' : 'are'} online`, {
+    id: 'invite-suggestion',
+    description: 'Invite them to this room.',
+    action: {
+      label: 'Invite',
+      onClick: () => {
+        shell.showView('people')
+      },
+    },
+  })
+}
