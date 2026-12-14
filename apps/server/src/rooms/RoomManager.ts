@@ -302,6 +302,7 @@ export class RoomManager {
         name: m.name,
         deviceLabel: m.deviceLabel,
         ip: '',
+        publicId: undefined,
         joinedAt: m.joinedAt,
         lastSeen: m.lastSeen,
         connections: new Set(),
@@ -540,6 +541,7 @@ export class RoomManager {
       name: conn.name ?? 'Anonymous',
       deviceLabel: conn.deviceLabel,
       ip: conn.ip,
+      publicId: conn.publicId,
       joinedAt: now,
       lastSeen: now,
       connections: new Set(),
@@ -559,6 +561,8 @@ export class RoomManager {
     member.name = conn.name ?? member.name
     member.deviceLabel = conn.deviceLabel
     member.ip = conn.ip
+    // A member rebuilt from a restore snapshot learns their public id when they come back.
+    member.publicId = conn.publicId ?? member.publicId
     member.lastSeen = this.now()
     conn.roomCode = room.code
     if (room.idleTimer) {

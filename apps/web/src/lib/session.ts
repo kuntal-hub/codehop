@@ -9,6 +9,8 @@ import {
 import { toast } from 'sonner'
 import { useChat } from '@/store/chat'
 import { inRestoreWindow, useConnection } from '@/store/connection'
+import { rememberMeetings } from '@/store/people'
+import { meetingsInRoom } from '@/store/peopleModel'
 import { usePrefs } from '@/store/prefs'
 import { EMPTY_ROOM, useRoom, type RoomError } from '@/store/room'
 import { applyHostChange, removeMember, roomInfoFromView, upsertMember } from '@/store/roomModel'
@@ -235,6 +237,13 @@ function retryLater(): void {
   }, RESTORE_RETRY_MS)
 }
 
+/** Remembers the host (as a member) or the members (as the host) of the current room. */
+function notePeople(): void {
+  const { info, members } = useRoom.getState()
+  if (!info) return
+  rememberMeetings(meetingsInRoom(info, members, useConnection.getState().publicId))
+}
+
 // ---------------------------------------------------------------------------
 // Server messages
 // ---------------------------------------------------------------------------
@@ -248,6 +257,7 @@ function handleMessage(msg: ServerMessage): void {
         uptimeSec: msg.uptimeSec,
         uptimeAt: Date.now(),
         restoreWindowSec: msg.restoreWindowSec,
+        publicId: msg.publicId,
       })
       const { info } = useRoom.getState()
       const restarted = previousBoot !== null && previousBoot !== msg.bootId
@@ -281,6 +291,7 @@ function handleMessage(msg: ServerMessage): void {
         blocked: state.viewerRole === 'host' ? state.blocked : null,
       })
       setJoinRequests(state.viewerRole === 'host' ? state.joinRequests : [])
+      notePeople()
       onRoomJoined(state, restoring)
       onTabsJoined(state)
       if (restoring) sendRestoredChat(state.code)
@@ -324,6 +335,7 @@ function handleMessage(msg: ServerMessage): void {
     case 'member:joined':
     case 'member:updated':
       useRoom.setState((s) => ({ members: upsertMember(s.members, msg.member) }))
+      notePeople()
       return
 
     case 'member:left':
@@ -392,6 +404,7 @@ function handleMessage(msg: ServerMessage): void {
         })
       }
       setJoinRequests(view.viewerRole === 'host' ? view.joinRequests : [])
+      notePeople()
       if (view.viewerRole === 'host' && !wasHost) toast.success('You’re now the host.')
       return
     }

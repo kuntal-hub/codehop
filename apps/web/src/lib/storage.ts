@@ -1,7 +1,8 @@
 /**
  * Thin, exception-safe wrappers around Web Storage (private modes and disabled storage throw).
  *
- * localStorage holds only: clientId, displayName and UI preferences (theme, panel sizes, …).
+ * localStorage holds only: clientId, displayName, UI preferences (theme, panel sizes, …) and
+ * "your people" (public ids and names of the hosts and members you met, see store/people.ts).
  * sessionStorage holds only the current room's sessionToken and hostSecret.
  */
 const PREFIX = 'cs.'
@@ -25,6 +26,12 @@ export const local = {
     safe(() => {
       localStorage.removeItem(PREFIX + key)
     }, undefined)
+  },
+  /** Calls `fn` when another tab changes `key` (or clears storage). */
+  onChange: (key: string, fn: () => void): void => {
+    window.addEventListener('storage', (e) => {
+      if (e.key === null || e.key === PREFIX + key) fn()
+    })
   },
 }
 

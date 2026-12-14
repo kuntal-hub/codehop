@@ -7,6 +7,8 @@ export interface Connection {
   readonly deviceLabel: string
   /** Set by `hello`. */
   clientId: string | undefined
+  /** Derived from clientId by `hello`. */
+  publicId: string | undefined
   name: string | undefined
   /** Room this socket is currently in, if any. */
   roomCode: string | undefined
@@ -28,6 +30,8 @@ export interface Member {
   deviceLabel: string
   /** Empty for a member known only from a restore snapshot. */
   ip: string
+  /** Undefined for a member known only from a restore snapshot, until they come back. */
+  publicId: string | undefined
   readonly joinedAt: number
   lastSeen: number
   readonly connections: Set<Connection>

@@ -10,6 +10,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useNavigate } from 'react-router'
 import { Codicon } from '@/components/Codicon'
+import { PeopleSection } from '@/components/home/PeopleSection'
 import { NameField } from '@/components/NameField'
 import { RoomCodeInput } from '@/components/RoomCodeInput'
 import { StatusBar } from '@/components/shell/StatusBar'
@@ -275,6 +276,8 @@ export function HomePage() {
               </p>
             </section>
           </div>
+
+          <PeopleSection />
         </div>
       </main>
       <StatusBar />

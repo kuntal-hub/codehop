@@ -43,6 +43,19 @@ export function deriveMemberId(roomCode: string, clientId: string): string {
 }
 
 /**
+ * Public, cross-room id for a client: a one-way hash of the private clientId, shaped as a UUID
+ * (version 8, "custom"). Only the owner of the clientId can present it, and it reveals nothing
+ * about the clientId. No key is involved, so it never changes.
+ */
+export function derivePublicId(clientId: string): string {
+  const b = createHash('sha256').update(`public:${clientId}`).digest().subarray(0, 16)
+  b[6] = ((b[6] ?? 0) & 0x0f) | 0x80
+  b[8] = ((b[8] ?? 0) & 0x3f) | 0x80
+  const h = b.toString('hex')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
+
+/**
  * The host secret for `memberId` as host of `code` at `epoch`: `<epoch>.<HMAC>`. Stateless, so the
  * server can check it after a restart with nothing but its key (§9).
  */

@@ -16,6 +16,8 @@ interface ConnectionState {
   uptimeAt: number
   /** Rooms can be restored while the server's uptime is below this (§9). */
   restoreWindowSec: number
+  /** Our own public id (from the last welcome). */
+  publicId: string | null
 }
 
 export const useConnection = create<ConnectionState>(() => ({
@@ -26,6 +28,7 @@ export const useConnection = create<ConnectionState>(() => ({
   uptimeSec: 0,
   uptimeAt: Date.now(),
   restoreWindowSec: 0,
+  publicId: null,
 }))
 
 /** Whether the server is still inside its restore window (estimated from the last welcome). */

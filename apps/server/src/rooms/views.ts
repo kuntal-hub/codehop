@@ -46,10 +46,18 @@ export function toChatView(m: StoredMessage): ChatMessage {
 }
 
 /**
- * Builds the public view of a member. Fields are copied explicitly (never spread) so that private
- * fields such as `clientId` and `ip` can't leak by accident.
+ * Public ids travel only between host and members: the host sees everyone's, a member sees the
+ * host's (and their own). Members never learn each other's, so they can't be linked across rooms.
  */
-export function toMemberView(room: Room, member: Member): MemberView {
+function sharesPublicId(room: Room, member: Member, viewer: Member): boolean {
+  return viewer === member || isHost(room, viewer) || isHost(room, member)
+}
+
+/**
+ * Builds the public view of `member` as `viewer` sees it. Fields are copied explicitly (never
+ * spread) so that private fields such as `clientId` and `ip` can't leak by accident.
+ */
+export function toMemberView(room: Room, member: Member, viewer: Member): MemberView {
   return {
     memberId: member.memberId,
     name: member.name,
@@ -58,12 +66,15 @@ export function toMemberView(room: Room, member: Member): MemberView {
     joinedAt: member.joinedAt,
     online: isOnline(member),
     lastSeen: member.lastSeen,
+    ...(member.publicId !== undefined && sharesPublicId(room, member, viewer)
+      ? { publicId: member.publicId }
+      : {}),
   }
 }
 
 /** Host-only view: includes the member's IP. */
-export function toHostMemberView(room: Room, member: Member): HostMemberView {
-  return { ...toMemberView(room, member), ip: member.ip }
+export function toHostMemberView(room: Room, member: Member, viewer: Member): HostMemberView {
+  return { ...toMemberView(room, member, viewer), ip: member.ip }
 }
 
 /** The member view appropriate for `viewer`: with IPs only if the viewer is the current host. */
@@ -72,7 +83,9 @@ export function memberViewFor(
   member: Member,
   viewer: Member,
 ): MemberView | HostMemberView {
-  return isHost(room, viewer) ? toHostMemberView(room, member) : toMemberView(room, member)
+  return isHost(room, viewer)
+    ? toHostMemberView(room, member, viewer)
+    : toMemberView(room, member, viewer)
 }
 
 export function isHost(room: Room, member: Member): boolean {
@@ -109,12 +122,12 @@ export function toHostChangeView(room: Room, viewer: Member, hostSecret: string)
   return isHost(room, viewer)
     ? {
         viewerRole: 'host',
-        members: members.map((m) => toHostMemberView(room, m)),
+        members: members.map((m) => toHostMemberView(room, m, viewer)),
         joinRequests: [...room.joinRequests.values()].map(toJoinRequestView),
         hostSecret,
         blocked: toBlocklist(room),
       }
-    : { viewerRole: 'member', members: members.map((m) => toMemberView(room, m)) }
+    : { viewerRole: 'member', members: members.map((m) => toMemberView(room, m, viewer)) }
 }
 
 export function toRoomView(room: Room, viewer: Member): RoomView {
@@ -133,9 +146,13 @@ export function toRoomView(room: Room, viewer: Member): RoomView {
     ? {
         ...base,
         viewerRole: 'host',
-        members: members.map((m) => toHostMemberView(room, m)),
+        members: members.map((m) => toHostMemberView(room, m, viewer)),
         joinRequests: [...room.joinRequests.values()].map(toJoinRequestView),
         blocked: toBlocklist(room),
       }
-    : { ...base, viewerRole: 'member', members: members.map((m) => toMemberView(room, m)) }
+    : {
+        ...base,
+        viewerRole: 'member',
+        members: members.map((m) => toMemberView(room, m, viewer)),
+      }
 }

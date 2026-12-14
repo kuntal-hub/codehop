@@ -91,6 +91,12 @@ describe('views', () => {
     expect(memberViewSchema.safeParse({ ...member, ip: '1.2.3.4' }).success).toBe(false)
   })
 
+  it('member views may carry a UUID public id', () => {
+    const publicId = '3f2a9c1e-7b4d-8e5f-a6b7-c8d9e0f1a2b3'
+    expect(memberViewSchema.safeParse({ ...member, publicId }).success).toBe(true)
+    expect(memberViewSchema.safeParse({ ...member, publicId: 'nope' }).success).toBe(false)
+  })
+
   it('a member-role room view cannot carry IPs', () => {
     const base = {
       code: 'K7Q4MX',

@@ -19,6 +19,13 @@ export const clientIdSchema = z.uuid()
  */
 export const memberIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16}$/)
 
+/**
+ * Public, cross-room user id: the same person in every room, so people can recognise each other
+ * later. The server derives it from the private clientId (a UUID-shaped one-way hash), so nobody
+ * can claim someone else's, and it does not reveal the clientId.
+ */
+export const publicIdSchema = z.uuid()
+
 /** 32 random bytes, base64url without padding. */
 export const tokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
 
@@ -145,6 +152,11 @@ export const memberViewSchema = z.strictObject({
   joinedAt: z.number(),
   online: z.boolean(),
   lastSeen: z.number(),
+  /**
+   * The member's public id, only between host and members: the host sees everyone's, members see
+   * only the host's. Missing for a member known only from a restore snapshot.
+   */
+  publicId: publicIdSchema.optional(),
 })
 
 export const hostMemberViewSchema = memberViewSchema.extend({
@@ -343,6 +355,8 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     uptimeSec: z.number(),
     /** Rooms can be restored while `uptimeSec` is below this. */
     restoreWindowSec: z.number(),
+    /** The receiving client's own public id. */
+    publicId: publicIdSchema,
   }),
   z.object({
     type: z.literal('room:joined'),
@@ -418,6 +432,7 @@ export type RoomSettings = z.infer<typeof roomSettingsSchema>
 export type JoinMode = z.infer<typeof joinModeSchema>
 export type ExportPolicy = z.infer<typeof exportPolicySchema>
 export type Role = z.infer<typeof roleSchema>
+export type PublicId = z.infer<typeof publicIdSchema>
 export type MemberView = z.infer<typeof memberViewSchema>
 export type HostMemberView = z.infer<typeof hostMemberViewSchema>
 export type RoomView = z.infer<typeof roomViewSchema>

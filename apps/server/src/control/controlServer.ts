@@ -3,6 +3,7 @@ import { WebSocketServer, type RawData, type WebSocket } from 'ws'
 import { parseClientMessage, type ClientMessage, type ServerMessage } from '@codeshare/shared'
 import type { ContentBudget } from '../budget'
 import type { ServerConfig } from '../config'
+import { derivePublicId } from '../crypto'
 import { deviceLabelFromUserAgent } from '../deviceLabel'
 import { getClientIp } from '../ip'
 import type { Logger } from '../log'
@@ -67,6 +68,7 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
       ip,
       deviceLabel: deviceLabelFromUserAgent(req.headers['user-agent']),
       clientId: undefined,
+      publicId: undefined,
       name: undefined,
       roomCode: undefined,
       pendingRequest: undefined,
@@ -157,12 +159,14 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
           return
         }
         conn.clientId = msg.clientId
+        conn.publicId = derivePublicId(msg.clientId)
         conn.name = msg.name
         conn.send({
           type: 'welcome',
           bootId: deps.bootId(),
           uptimeSec: Math.floor(deps.uptimeMs() / 1000),
           restoreWindowSec: Math.floor(config.restoreWindowMs / 1000),
+          publicId: conn.publicId,
         })
         return
       }
