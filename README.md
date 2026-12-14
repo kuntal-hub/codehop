@@ -162,8 +162,8 @@ itself after 10 minutes so it doesn't. Render's **Events** tab shows when the se
 
 **Web** (`apps/web`, set in Vercel/Netlify):
 
-| Variable          | Default                     | Meaning                                                         |
-| ----------------- | --------------------------- | --------------------------------------------------------------- |
+| Variable          | Default                     | Meaning                                                       |
+| ----------------- | --------------------------- | ------------------------------------------------------------- |
 | `VITE_SERVER_URL` | `http://<page's host>:8787` | Backend URL, e.g. `https://codehop-server-ab12.onrender.com`. |
 
 ## Troubleshooting

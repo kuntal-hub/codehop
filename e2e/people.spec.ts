@@ -190,7 +190,9 @@ test('joining the room one of your people hosts', async ({ browser }) => {
   await ben.goto('/')
   await expect(anaOnBen.getByTestId('person-status')).toHaveText('Hosting a room')
   await ana.getByTestId('activity-settings').click()
-  await ana.getByTestId('setting-listed').uncheck()
+  // The switch shows the server's value, so it flips once the server confirms (not instantly).
+  await ana.getByTestId('setting-listed').click()
+  await expect(ana.getByTestId('setting-listed')).not.toBeChecked()
   await expect(anaOnBen.getByTestId('person-status')).toHaveText('In a room')
   await expect(anaOnBen.getByRole('button', { name: 'Join' })).toHaveCount(0)
 })
