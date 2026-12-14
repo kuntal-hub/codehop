@@ -6,6 +6,8 @@ export type MobileView = 'code' | 'chat' | 'people' | 'more' | 'terminal'
 interface UiState {
   shareOpen: boolean
   paletteOpen: boolean
+  /** The "Leave this room?" confirmation is on screen. */
+  leaveConfirmOpen: boolean
   /** The terminal panel is on screen. */
   terminalOpen: boolean
   /** A page the app should go to (asked for by code outside React, e.g. an accepted invite). */
@@ -16,6 +18,7 @@ interface UiState {
 export const useUi = create<UiState>(() => ({
   shareOpen: false,
   paletteOpen: false,
+  leaveConfirmOpen: false,
   terminalOpen: false,
   navigateTo: null,
 }))
@@ -30,6 +33,11 @@ export function setShareOpen(open: boolean): void {
 
 export function setPaletteOpen(open: boolean): void {
   useUi.setState({ paletteOpen: open })
+}
+
+/** Opens (or closes) the "Leave this room?" confirmation; leaving happens only if it is accepted. */
+export function setLeaveConfirmOpen(open: boolean): void {
+  useUi.setState({ leaveConfirmOpen: open })
 }
 
 /** Reported by the shell on screen when its terminal panel opens or closes. */

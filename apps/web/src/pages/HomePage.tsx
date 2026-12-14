@@ -5,7 +5,7 @@ import {
   type JoinMode,
   type RoomExport,
   type RoomSettings,
-} from '@codeshare/shared'
+} from '@codehop/shared'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useNavigate } from 'react-router'
@@ -97,7 +97,7 @@ export function HomePage() {
 
   async function onFile(file: File) {
     if (file.size > MAX_IMPORT_BYTES) {
-      toast.error('This file is too large to be a CodeShare export.')
+      toast.error('This file is too large to be a Codehop export.')
       return
     }
     const parsed = parseRoomExport(await file.text())
@@ -133,7 +133,7 @@ export function HomePage() {
           <header className="mb-8 text-center">
             <div className="mb-3 inline-flex items-center gap-3">
               <img src="/favicon.svg" alt="" className="size-10" />
-              <h1 className="text-fg-strong text-3xl font-light tracking-tight">CodeShare</h1>
+              <h1 className="text-fg-strong text-3xl font-light tracking-tight">Codehop</h1>
             </div>
             <p className="text-muted">
               Share text and code instantly. Nothing is stored. When the room ends, it&apos;s gone.

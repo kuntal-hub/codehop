@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { LIMITS, TAB_TEXT_FIELD, collabDocName } from '@codeshare/shared'
+import { LIMITS, TAB_TEXT_FIELD, collabDocName } from '@codehop/shared'
 import { CollabClient, eventually, type OpenTab } from './collabHelpers'
 import { sleep, startServer, testId, TestClient, type TestServer } from './helpers'
 

@@ -1,4 +1,4 @@
-import type { RoomSettings, ServerMessage, TabLanguage } from '@codeshare/shared'
+import type { RoomSettings, ServerMessage, TabLanguage } from '@codehop/shared'
 
 /** One open /control socket, as seen by the room layer (transport-agnostic). */
 export interface Connection {

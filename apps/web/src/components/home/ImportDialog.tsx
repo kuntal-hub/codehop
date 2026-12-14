@@ -1,4 +1,4 @@
-import { TAB_LANGUAGES, formatRoomCode, type RoomExport } from '@codeshare/shared'
+import { TAB_LANGUAGES, formatRoomCode, type RoomExport } from '@codehop/shared'
 import { useState } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { TabIcon } from '@/components/editor/TabIcon'

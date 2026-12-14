@@ -1,12 +1,10 @@
-import { useNavigate } from 'react-router'
 import { Codicon } from '@/components/Codicon'
 import { Tooltip } from '@/components/ui/tooltip'
-import { leaveRoom } from '@/lib/session'
 import { isMacPlatform, shortcutLabel } from '@/lib/shortcuts'
 import { cn } from '@/lib/utils'
 import { useRoom } from '@/store/room'
 import { useTerminal } from '@/store/terminal'
-import { setShareOpen, type SideView } from '@/store/ui'
+import { setLeaveConfirmOpen, setShareOpen, type SideView } from '@/store/ui'
 import { ExportMenu } from './ExportMenu'
 
 export type { SideView }
@@ -70,7 +68,6 @@ export function ActivityBar({
   terminalOpen: boolean
   onToggleTerminal: () => void
 }) {
-  const navigate = useNavigate()
   const terminalCount = useTerminal((s) => s.groups.reduce((n, g) => n + g.panes.length, 0))
   const waitingCount = useRoom((s) => (s.info?.viewerRole === 'host' ? s.joinRequests.length : 0))
 
@@ -124,9 +121,9 @@ export function ActivityBar({
         <ActivityButton
           icon="sign-out"
           label="Leave room"
+          testId="activity-leave"
           onClick={() => {
-            leaveRoom()
-            void navigate('/')
+            setLeaveConfirmOpen(true)
           }}
         />
         <ActivityButton

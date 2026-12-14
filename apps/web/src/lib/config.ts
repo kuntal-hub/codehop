@@ -1,4 +1,4 @@
-import { PATHS } from '@codeshare/shared'
+import { PATHS } from '@codehop/shared'
 
 function serverUrl(): string {
   const configured = import.meta.env.VITE_SERVER_URL?.trim()
@@ -12,7 +12,7 @@ export const HEALTH_URL = `${SERVER_URL}${PATHS.health}`
 export const CONTROL_URL = `${SERVER_URL.replace(/^http/, 'ws')}${PATHS.control}`
 export const COLLAB_URL = `${SERVER_URL.replace(/^http/, 'ws')}${PATHS.collab}`
 
-/** Public link for a room, e.g. https://codeshare.example/r/K7Q4MX */
+/** Public link for a room, e.g. https://codehop.example/r/K7Q4MX */
 export function roomLink(code: string): string {
   return `${window.location.origin}/r/${code}`
 }

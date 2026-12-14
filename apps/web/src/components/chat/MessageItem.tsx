@@ -1,4 +1,4 @@
-import { LIMITS, chatTextSchema, colorForMember, messageExcerpt } from '@codeshare/shared'
+import { LIMITS, chatTextSchema, colorForMember, messageExcerpt } from '@codehop/shared'
 import { memo, useState, type CSSProperties } from 'react'
 import { toast } from 'sonner'
 import { Codicon } from '@/components/Codicon'

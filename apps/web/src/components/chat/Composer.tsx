@@ -4,7 +4,7 @@ import {
   LIMITS,
   messageExcerpt,
   utf8ByteLength,
-} from '@codeshare/shared'
+} from '@codehop/shared'
 import {
   useEffect,
   useLayoutEffect,

@@ -1,4 +1,4 @@
-import type { JoinRequestView, RoomSettings } from '@codeshare/shared'
+import type { JoinRequestView, RoomSettings } from '@codehop/shared'
 import { toast } from 'sonner'
 import { useConnection } from '@/store/connection'
 import { useRoom } from '@/store/room'

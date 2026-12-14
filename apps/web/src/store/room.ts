@@ -5,7 +5,7 @@ import type {
   JoinRequestView,
   RoomExport,
   RoomSettings,
-} from '@codeshare/shared'
+} from '@codehop/shared'
 import type { MemberInfo, RoomInfo } from './roomModel'
 
 /** What the user wants: replayed after every (re)connect until it succeeds or fails. */

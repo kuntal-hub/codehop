@@ -7,7 +7,7 @@ import {
   type ChatMessage,
   type RestoreSnapshot,
   type TabMeta,
-} from '@codeshare/shared'
+} from '@codehop/shared'
 import { TEST_RESTART_PATH } from '../src/app'
 import type { ServerConfig } from '../src/config'
 import { deriveMemberId, hostSecretFor } from '../src/crypto'

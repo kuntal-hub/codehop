@@ -9,7 +9,7 @@ import {
   type RoomSettings,
   type ServerMessage,
   type TabMeta,
-} from '@codeshare/shared'
+} from '@codehop/shared'
 import type { RateLimitConfig } from '../config'
 import { deriveMemberId, hostSecretFor, randomToken, verifyHostSecret } from '../crypto'
 import type { Logger } from '../log'

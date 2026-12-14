@@ -1,4 +1,4 @@
-import { isListed, type PresenceEntry } from '@codeshare/shared'
+import { isListed, type PresenceEntry } from '@codehop/shared'
 import type { RoomManager } from './rooms/RoomManager'
 import type { Connection, Member, Room } from './rooms/types'
 import { isHost } from './rooms/views'

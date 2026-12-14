@@ -6,7 +6,7 @@ import {
   collabStatelessSchema,
   colorForMember,
   type CollabStateless,
-} from '@codeshare/shared'
+} from '@codehop/shared'
 import type { Awareness } from 'y-protocols/awareness'
 import { COLLAB_URL } from '../config'
 import { mirrorCursorFields } from './presence'

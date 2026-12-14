@@ -1,4 +1,4 @@
-import { isListed, LIMITS, type RoomSettings } from '@codeshare/shared'
+import { isListed, LIMITS, type RoomSettings } from '@codehop/shared'
 import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'

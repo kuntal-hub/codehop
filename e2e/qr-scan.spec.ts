@@ -22,7 +22,7 @@ test('a QR code that is not a room says so', async ({ browser }) => {
   await guest.goto('/')
   await setName(guest, 'Ben')
   await guest.getByRole('button', { name: 'Scan QR code' }).click()
-  await expect(guest.getByTestId('scan-dialog')).toContainText('isn’t a CodeShare room', {
+  await expect(guest.getByTestId('scan-dialog')).toContainText('isn’t a Codehop room', {
     timeout: 15_000,
   })
 })

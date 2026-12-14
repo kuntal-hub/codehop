@@ -1,4 +1,4 @@
-import { formatRoomCode } from '@codeshare/shared'
+import { formatRoomCode } from '@codehop/shared'
 import { Codicon } from '@/components/Codicon'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'

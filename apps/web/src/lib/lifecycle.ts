@@ -1,4 +1,4 @@
-import { HEARTBEAT_INTERVAL_MS } from '@codeshare/shared'
+import { HEARTBEAT_INTERVAL_MS } from '@codehop/shared'
 import { useConnection } from '@/store/connection'
 import { control } from './connection'
 import { pauseCollab, resumeCollab } from './tabs/tabActions'

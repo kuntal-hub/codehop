@@ -1,4 +1,4 @@
-import { formatRoomCode } from '@codeshare/shared'
+import { formatRoomCode } from '@codehop/shared'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
@@ -33,7 +33,7 @@ export function promptInfo(): PromptInfo {
   const { tabs, activeId } = useTabs.getState()
   return {
     user: usePrefs.getState().displayName ?? 'you',
-    room: info ? formatRoomCode(info.code) : 'codeshare',
+    room: info ? formatRoomCode(info.code) : 'codehop',
     tab: tabs.find((t) => t.id === activeId)?.title ?? null,
     host: info?.viewerRole === 'host',
   }
@@ -125,7 +125,7 @@ async function execute(
 ): Promise<CommandStatus> {
   const { tokens, open } = tokenize(input)
   if (open) {
-    print.error('codeshare: unclosed quote', [
+    print.error('codehop: unclosed quote', [
       { text: 'Close the quote, or put a \\ before it.', tone: 'muted' },
     ])
     return 'error'
@@ -140,7 +140,7 @@ async function execute(
       ...all.map((n) => n.split(' ')[0] ?? ''),
       ...REGISTRY.groups.flatMap((g) => (g.keyword !== undefined ? [g.keyword] : [])),
     ]
-    print.error(`codeshare: command not found: ${found.name}`, didYouMean(found.name, firstWords))
+    print.error(`codehop: command not found: ${found.name}`, didYouMean(found.name, firstWords))
     return 'error'
   }
   if (found.kind === 'group') {

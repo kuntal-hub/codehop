@@ -5,7 +5,7 @@ import { joinSession, setActiveSession, useTerminal } from '@/store/terminal'
  * Dragging a terminal's tab: onto another tab to reorder, or onto the terminal area to split.
  */
 
-const DRAG_TYPE = 'application/x-codeshare-terminal'
+const DRAG_TYPE = 'application/x-codehop-terminal'
 
 /** The session being dragged (dataTransfer can't be read during dragover). */
 let dragged: string | null = null

@@ -7,7 +7,7 @@
  * As in the extension, a tab's icon comes from its whole name first (`package.json`, `Dockerfile`,
  * `App.test.ts`), then its extension (`.tsx` is React), then its language.
  */
-import type { TabLanguage } from '@codeshare/shared'
+import type { TabLanguage } from '@codehop/shared'
 import c from 'material-icon-theme/icons/c.svg'
 import certificate from 'material-icon-theme/icons/certificate.svg'
 import consoleIcon from 'material-icon-theme/icons/console.svg'

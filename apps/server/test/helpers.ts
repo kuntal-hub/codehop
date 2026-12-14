@@ -6,7 +6,7 @@ import {
   type ServerMessage,
   type ServerMessageOf,
   type ServerMessageType,
-} from '@codeshare/shared'
+} from '@codehop/shared'
 import { createApp, type App } from '../src/app'
 import { loadConfig, type ServerConfig } from '../src/config'
 

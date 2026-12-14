@@ -9,5 +9,5 @@ export default defineConfig({
   clean: true,
   sourcemap: true,
   // Bundle the workspace package (it ships TypeScript source); keep npm deps external.
-  noExternal: ['@codeshare/shared'],
+  noExternal: ['@codehop/shared'],
 })

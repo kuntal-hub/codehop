@@ -1,4 +1,4 @@
-import { displayNameSchema, LIMITS } from '@codeshare/shared'
+import { displayNameSchema, LIMITS } from '@codehop/shared'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'

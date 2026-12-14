@@ -61,7 +61,7 @@ const sample: RoomExport = {
 describe('Markdown export', () => {
   it('has the title, participants, chat and every tab', () => {
     const md = roomMarkdown(sample, { formatTime: time })
-    expect(md).toContain('# CodeShare room K7Q-4MX')
+    expect(md).toContain('# Codehop room K7Q-4MX')
     expect(md).toContain('Participants: Ana, Ben')
     expect(md).toContain('## Chat')
     expect(md).toContain('**Ana** · t1\n\nhello')
@@ -121,7 +121,7 @@ describe('JSON export', () => {
 describe('export helpers', () => {
   it('names files after the room and the local date', () => {
     const name = exportFileName('K7Q4MX', 'md', new Date(2026, 11, 14, 9).getTime())
-    expect(name).toBe('codeshare-K7Q4MX-2026-12-14.md')
+    expect(name).toBe('codehop-K7Q4MX-2026-12-14.md')
   })
 
   it('numbers clashing tab file names and keeps chat.md free', () => {

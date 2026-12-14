@@ -108,16 +108,16 @@ describe('extractRoomCode', () => {
     ['K7Q4MX', 'K7Q4MX'],
     ['k7q-4mx', 'K7Q4MX'],
     ['  K7Q 4MX ', 'K7Q4MX'],
-    ['https://codeshare.example/r/K7Q4MX', 'K7Q4MX'],
-    ['https://codeshare.example/r/k7q-4mx?x=1#y', 'K7Q4MX'],
-    ['codeshare.example/room/K7Q4MX', 'K7Q4MX'],
-    ['Join me: https://codeshare.example/r/K7Q4MX thanks', 'K7Q4MX'],
+    ['https://codehop.example/r/K7Q4MX', 'K7Q4MX'],
+    ['https://codehop.example/r/k7q-4mx?x=1#y', 'K7Q4MX'],
+    ['codehop.example/room/K7Q4MX', 'K7Q4MX'],
+    ['Join me: https://codehop.example/r/K7Q4MX thanks', 'K7Q4MX'],
     ['http://localhost:5173/r/K7Q%2D4MX', 'K7Q4MX'],
   ])('%j → %j', (input, expected) => {
     expect(extractRoomCode(input)).toBe(expected)
   })
 
-  it.each(['', '   ', 'K7Q4M', 'hello world', 'https://codeshare.example/', 'https://x/r/UUUUUU'])(
+  it.each(['', '   ', 'K7Q4M', 'hello world', 'https://codehop.example/', 'https://x/r/UUUUUU'])(
     '%j → null',
     (input) => {
       expect(extractRoomCode(input)).toBeNull()

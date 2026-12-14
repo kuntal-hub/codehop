@@ -4,7 +4,7 @@ import {
   utf8ByteLength,
   type ChatMessage,
   type ImportedMessage,
-} from '@codeshare/shared'
+} from '@codehop/shared'
 import { SERVER_FULL_MESSAGE, type ContentBudget } from '../budget'
 import { deriveMemberId, ulid } from '../crypto'
 import type { Logger } from '../log'

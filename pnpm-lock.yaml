@@ -53,7 +53,7 @@ importers:
 
   apps/server:
     dependencies:
-      '@codeshare/shared':
+      '@codehop/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       '@hocuspocus/server':
@@ -93,6 +93,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@codehop/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@codemirror/autocomplete':
         specifier: ^6.20.4
         version: 6.20.4
@@ -153,9 +156,6 @@ importers:
       '@codemirror/view':
         specifier: ^6.44.3
         version: 6.44.3
-      '@codeshare/shared':
-        specifier: workspace:*
-        version: link:../../packages/shared
       '@fontsource-variable/jetbrains-mono':
         specifier: ^5.3.1
         version: 5.3.1

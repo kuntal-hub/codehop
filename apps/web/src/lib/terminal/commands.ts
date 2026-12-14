@@ -9,7 +9,7 @@ import {
   tabTitleSchema,
   type TabLanguage,
   type TabMeta,
-} from '@codeshare/shared'
+} from '@codehop/shared'
 import {
   approveRequest,
   deleteRoom,
@@ -1335,7 +1335,12 @@ const COMMANDS: CommandDef[] = [
     aliases: ['leave', 'quit'],
     group: 'room',
     summary: 'Leave the room',
-    run: ({ navigate }) => {
+    flags: [{ name: 'yes', short: 'y', summary: "Don't ask to confirm" }],
+    run: async ({ navigate, print, flags, confirm }) => {
+      if (flags.yes !== true && !(await confirm(['Leave this room?']))) {
+        print.line(muted('You stay in the room.'))
+        return
+      }
       leaveRoom()
       navigate('/')
     },
@@ -1532,7 +1537,7 @@ export function groupHelp(print: Printer, id: GroupId): void {
 
 function help(print: Printer, words: string[]): void {
   if (words.length === 0) {
-    print.line(bold('CodeShare terminal'), muted('  drive the room from the keyboard'))
+    print.line(bold('Codehop terminal'), muted('  drive the room from the keyboard'))
     print.blank()
     const rows: Cell[][] = []
     for (const g of GROUPS) {

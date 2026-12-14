@@ -1,13 +1,15 @@
-import { LIMITS } from '@codeshare/shared'
+import { LIMITS } from '@codehop/shared'
 import { Codicon } from '@/components/Codicon'
 import { NewFileInput } from '@/components/editor/NewFileInput'
 import { TabIcon } from '@/components/editor/TabIcon'
 import { Tooltip } from '@/components/ui/tooltip'
 import { setActiveTab, startNewFile } from '@/lib/tabs/tabActions'
+import { useOnlinePeople } from '@/lib/useOnlinePeople'
 import { cn } from '@/lib/utils'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
 import { onlineCount } from '@/store/roomModel'
+import { OnlinePeopleList } from './InviteSection'
 import { MemberRow } from './PeopleView'
 
 function SectionHeader({
@@ -111,6 +113,18 @@ export function ExplorerView() {
             <MemberRow key={m.memberId} member={m} compact />
           ))}
       </ul>
+      <OnlinePeopleSection />
     </div>
+  )
+}
+
+/** Your people who are online and not here: the host can invite them from here at any time. */
+function OnlinePeopleSection() {
+  const { online, total } = useOnlinePeople()
+  return (
+    <section aria-label="Your people online" data-testid="explorer-online-people">
+      <SectionHeader>Your people online ({online.length})</SectionHeader>
+      <OnlinePeopleList online={online} total={total} />
+    </section>
   )
 }

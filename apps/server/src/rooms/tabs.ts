@@ -4,7 +4,7 @@ import {
   utf8ByteLength,
   type ClientMessageOf,
   type TabMeta,
-} from '@codeshare/shared'
+} from '@codehop/shared'
 import { SERVER_FULL_MESSAGE, type ContentBudget } from '../budget'
 import type { Logger } from '../log'
 import type { Result, RoomManager } from './RoomManager'

@@ -15,7 +15,7 @@ import {
   parseCollabDocName,
   utf8ByteLength,
   type CollabStateless,
-} from '@codeshare/shared'
+} from '@codehop/shared'
 import type { ContentBudget } from '../budget'
 import type { ServerConfig } from '../config'
 import type { Logger } from '../log'
@@ -113,7 +113,7 @@ export function createCollabServer(deps: CollabServerDeps): CollabServer {
   }
 
   const hocuspocus = new Hocuspocus({
-    name: 'codeshare',
+    name: 'codehop',
     quiet: true,
     timeout: 60_000,
 

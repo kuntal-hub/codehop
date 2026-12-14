@@ -1,7 +1,7 @@
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import WebSocket from 'ws'
 import * as Y from 'yjs'
-import { TAB_TEXT_FIELD, collabDocName, collabStatelessSchema } from '@codeshare/shared'
+import { TAB_TEXT_FIELD, collabDocName, collabStatelessSchema } from '@codehop/shared'
 import { ORIGIN } from './helpers'
 
 /** `ws` with the allowed Origin header, so the server accepts the upgrade. */

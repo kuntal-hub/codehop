@@ -1,8 +1,8 @@
-# Render Blueprint for the CodeShare backend (https://render.com/docs/blueprint-spec).
+# Render Blueprint for the Codehop backend (https://render.com/docs/blueprint-spec).
 # One free web service. All state lives in memory: no database, no disk.
 services:
   - type: web
-    name: codeshare-server
+    name: codehop-server
     runtime: node
     plan: free
     # Oregon is Render's default. Pick the region closest to your users:
@@ -13,8 +13,8 @@ services:
     # Only the server and what it depends on are installed (no Monaco, Playwright, etc.).
     buildCommand: >-
       corepack enable &&
-      pnpm install --frozen-lockfile --filter @codeshare/server... &&
-      pnpm --filter @codeshare/server build
+      pnpm install --frozen-lockfile --filter @codehop/server... &&
+      pnpm --filter @codehop/server build
     startCommand: node apps/server/dist/index.js
     healthCheckPath: /health
     autoDeployTrigger: commit
@@ -29,7 +29,7 @@ services:
         - render.yaml
         - .nvmrc
     envVars:
-      # Your frontend's address, e.g. https://codeshare.vercel.app (comma-separate several).
+      # Your frontend's address, e.g. https://codehop.vercel.app (comma-separate several).
       # Render asks for it when you create the Blueprint.
       - key: ALLOWED_ORIGINS
         sync: false

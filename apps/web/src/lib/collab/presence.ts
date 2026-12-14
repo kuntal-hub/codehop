@@ -1,4 +1,4 @@
-import { isHexColor, LIMITS } from '@codeshare/shared'
+import { isHexColor, LIMITS } from '@codehop/shared'
 import type { Awareness } from 'y-protocols/awareness'
 
 export interface PresenceUser {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
-import { LIMITS, ROOM_CODE_ALPHABET } from '@codeshare/shared'
+import { LIMITS, ROOM_CODE_ALPHABET } from '@codehop/shared'
 import { loadConfig } from '../src/config'
 import { startServer, TestClient, type TestServer } from './helpers'
 

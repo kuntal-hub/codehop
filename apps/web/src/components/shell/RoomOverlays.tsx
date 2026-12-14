@@ -1,6 +1,9 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { ShareDialog } from '@/components/share/ShareDialog'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { copyLastMessage } from '@/lib/chat/chatActions'
+import { leaveRoom } from '@/lib/session'
 import { isMacPlatform, matchShortcut } from '@/lib/shortcuts'
 import { setActiveTab } from '@/lib/tabs/tabActions'
 import { newTerminal } from '@/lib/terminal/sessions'
@@ -8,7 +11,7 @@ import { isTouchDevice } from '@/lib/useMediaQuery'
 import { toggleWordWrap } from '@/store/editorPrefs'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
-import { setPaletteOpen, setShareOpen, shell, useUi } from '@/store/ui'
+import { setLeaveConfirmOpen, setPaletteOpen, setShareOpen, shell, useUi } from '@/store/ui'
 
 const CommandPalette = lazy(() => import('@/components/palette/CommandPalette'))
 
@@ -71,6 +74,31 @@ function useGlobalShortcuts(): void {
   }, [])
 }
 
+/** Asks before leaving the room; every "Leave room" button opens this instead of leaving. */
+function LeaveRoomDialog() {
+  const navigate = useNavigate()
+  const open = useUi((s) => s.leaveConfirmOpen)
+  const isHost = useRoom((s) => s.info?.viewerRole === 'host')
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={setLeaveConfirmOpen}
+      title="Leave this room?"
+      description={
+        isHost
+          ? 'You’re the host. If anyone else is in the room, one of them becomes the host.'
+          : 'You’ll stop seeing its chat and tabs until you join again.'
+      }
+      confirmLabel="Leave"
+      onConfirm={() => {
+        setLeaveConfirmOpen(false)
+        leaveRoom()
+        void navigate('/')
+      }}
+    />
+  )
+}
+
 /** Dialogs and shortcuts shared by the desktop and mobile room layouts. */
 export function RoomOverlays() {
   const code = useRoom((s) => s.info?.code)
@@ -85,6 +113,7 @@ export function RoomOverlays() {
     () => () => {
       setShareOpen(false)
       setPaletteOpen(false)
+      setLeaveConfirmOpen(false)
     },
     [],
   )
@@ -94,6 +123,7 @@ export function RoomOverlays() {
       {code !== undefined && (
         <ShareDialog code={code} open={shareOpen} onOpenChange={setShareOpen} />
       )}
+      <LeaveRoomDialog />
       {paletteLoaded && (
         <Suspense fallback={null}>
           <CommandPalette />

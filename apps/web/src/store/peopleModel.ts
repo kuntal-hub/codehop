@@ -1,4 +1,4 @@
-import { LIMITS, MAX_PEOPLE, publicIdSchema, type PublicId } from '@codeshare/shared'
+import { LIMITS, MAX_PEOPLE, publicIdSchema, type PublicId } from '@codehop/shared'
 import { z } from 'zod'
 import type { MemberInfo, RoomInfo } from './roomModel'
 

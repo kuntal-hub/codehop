@@ -1,4 +1,4 @@
-import { canExport } from '@codeshare/shared'
+import { canExport } from '@codehop/shared'
 import { useRoom } from '@/store/room'
 
 /** Whether the export policy lets the current user export the room (the host always may). */

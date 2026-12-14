@@ -1,4 +1,4 @@
-import { TAB_LANGUAGE_IDS } from '@codeshare/shared'
+import { TAB_LANGUAGE_IDS } from '@codehop/shared'
 import { describe, expect, it } from 'vitest'
 import { FILE_ICONS, fileIconName } from './fileIcons'
 

@@ -1,4 +1,4 @@
-import type { PresenceEntry, PresenceStatus } from '@codeshare/shared'
+import type { PresenceEntry, PresenceStatus } from '@codehop/shared'
 import { useMemo, useState } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { Button } from '@/components/ui/button'

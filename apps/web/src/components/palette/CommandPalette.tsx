@@ -1,7 +1,6 @@
-import { TAB_LANGUAGES, TAB_LANGUAGE_IDS, type TabMeta } from '@codeshare/shared'
+import { TAB_LANGUAGES, TAB_LANGUAGE_IDS, type TabMeta } from '@codehop/shared'
 import { Command } from 'cmdk'
 import { useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router'
 import { Codicon } from '@/components/Codicon'
 import { TabIcon } from '@/components/editor/TabIcon'
 import { deleteRoom } from '@/lib/admin'
@@ -10,7 +9,6 @@ import { copyWithToast } from '@/lib/clipboard'
 import { roomLink } from '@/lib/config'
 import { EXPORT_FORMATS, exportRoom } from '@/lib/export/exportRoom'
 import { useCanExport } from '@/lib/export/useCanExport'
-import { leaveRoom } from '@/lib/session'
 import { isMacPlatform, shortcutLabel, type Shortcut } from '@/lib/shortcuts'
 import { tabPermissions } from '@/lib/tabs/permissions'
 import {
@@ -25,7 +23,7 @@ import {
   setTabLanguage,
   setTabLocked,
 } from '@/lib/tabs/tabActions'
-import { formatRoomCode } from '@codeshare/shared'
+import { formatRoomCode } from '@codehop/shared'
 import { useTouchDevice } from '@/lib/useMediaQuery'
 import {
   changeFontSize,
@@ -38,7 +36,7 @@ import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
 import { useTerminal } from '@/store/terminal'
-import { setPaletteOpen, setShareOpen, shell, useUi } from '@/store/ui'
+import { setLeaveConfirmOpen, setPaletteOpen, setShareOpen, shell, useUi } from '@/store/ui'
 import { ensureTerminal, killAllTerminals, newTerminal } from '@/lib/terminal/sessions'
 
 type Page = 'root' | 'language' | 'rename' | 'close' | 'delete-room'
@@ -183,7 +181,6 @@ function PageContent({
   go: (page: Page) => void
   close: () => void
 }) {
-  const navigate = useNavigate()
   const info = useRoom((s) => s.info)
   const tabs = useTabs((s) => s.tabs)
   const active = useTabs((s) => s.tabs.find((t) => t.id === s.activeId))
@@ -564,8 +561,7 @@ function PageContent({
           value="Leave room"
           icon="sign-out"
           onSelect={run(() => {
-            leaveRoom()
-            void navigate('/')
+            setLeaveConfirmOpen(true)
           })}
         >
           Leave room

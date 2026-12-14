@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import type { PresenceEntry, RoomSettings } from '@codeshare/shared'
+import type { PresenceEntry, RoomSettings } from '@codehop/shared'
 import { derivePublicId } from '../src/crypto'
 import { startServer, TestClient, type TestServer } from './helpers'
 

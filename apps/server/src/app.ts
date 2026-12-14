@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
-import { PATHS } from '@codeshare/shared'
+import { PATHS } from '@codehop/shared'
 import { ContentBudget } from './budget'
 import { normalizeOrigin, type ServerConfig } from './config'
 import { createCollabServer, type CollabServer } from './collab/collabServer'

@@ -22,7 +22,7 @@ async function run(page: Page, line: string): Promise<void> {
 test('drive the room from the terminal', async ({ browser }) => {
   const { ana, ben } = await twoPeople(browser)
   await openTerminal(ana)
-  await expect(output(ana)).toContainText('CodeShare terminal')
+  await expect(output(ana)).toContainText('Codehop terminal')
   // The host's prompt ends with # (like root), with the room code in it.
   await expect(pane(ana).getByTestId('terminal-prompt').last()).toContainText('Ana@')
   await expect(pane(ana).getByTestId('terminal-prompt').last()).toContainText('#')

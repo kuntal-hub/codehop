@@ -1,4 +1,4 @@
-import type { TabLanguage } from '@codeshare/shared'
+import type { TabLanguage } from '@codehop/shared'
 import type { TabDoc } from '@/lib/collab/collab'
 import type { Theme } from '@/store/prefs'
 

@@ -1,4 +1,4 @@
-import type { HostChangeView, HostMemberView, MemberView, RoomView } from '@codeshare/shared'
+import type { HostChangeView, HostMemberView, MemberView, RoomView } from '@codehop/shared'
 
 /** A member as the UI holds it: `ip` is only ever present when we are the host. */
 export type MemberInfo = MemberView & { ip?: string }

@@ -24,7 +24,7 @@ export function welcome(id: string): void {
   welcomed.add(id)
   const print = printerFor(id)
   print.line(
-    { text: 'CodeShare terminal', tone: 'bold' },
+    { text: 'Codehop terminal', tone: 'bold' },
     { text: ' · drive the room from the keyboard', tone: 'muted' },
   )
   print.line(

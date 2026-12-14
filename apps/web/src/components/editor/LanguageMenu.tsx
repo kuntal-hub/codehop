@@ -1,4 +1,4 @@
-import { TAB_LANGUAGES, TAB_LANGUAGE_IDS, type TabMeta } from '@codeshare/shared'
+import { TAB_LANGUAGES, TAB_LANGUAGE_IDS, type TabMeta } from '@codehop/shared'
 import type { ReactNode } from 'react'
 import { Menu, MenuItem, MenuLabel } from '@/components/ui/menu'
 import { setTabLanguage } from '@/lib/tabs/tabActions'

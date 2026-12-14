@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { PresenceEntry } from '@codeshare/shared'
+import type { PresenceEntry } from '@codehop/shared'
 import { derivePublicId } from '../src/crypto'
 import { startServer, TestClient, type TestServer } from './helpers'
 

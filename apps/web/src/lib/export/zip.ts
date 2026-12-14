@@ -1,4 +1,4 @@
-import { chatMarkdown, tabFileNames, type RoomExport } from '@codeshare/shared'
+import { chatMarkdown, tabFileNames, type RoomExport } from '@codehop/shared'
 
 /** Builds the zip export: one file per tab plus `chat.md`. `fflate` loads on first use. */
 export async function buildZip(data: RoomExport): Promise<Uint8Array> {

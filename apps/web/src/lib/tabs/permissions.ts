@@ -1,4 +1,4 @@
-import type { TabMeta } from '@codeshare/shared'
+import type { TabMeta } from '@codehop/shared'
 
 // ---------------------------------------------------------------------------
 // Permissions (mirrors the server's rules; the server stays authoritative)

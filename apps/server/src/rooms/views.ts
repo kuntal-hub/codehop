@@ -7,7 +7,7 @@ import type {
   MemberView,
   RoomView,
   TabMeta,
-} from '@codeshare/shared'
+} from '@codehop/shared'
 import {
   isOnline,
   type JoinRequest,

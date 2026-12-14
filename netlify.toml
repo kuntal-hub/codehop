@@ -1,4 +1,4 @@
-# Netlify settings for the CodeShare frontend (the SPA rewrite is in apps/web/public/_redirects).
+# Netlify settings for the Codehop frontend (the SPA rewrite is in apps/web/public/_redirects).
 [build]
   base = "apps/web"
   command = "pnpm build"

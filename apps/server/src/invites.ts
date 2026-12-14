@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import type { InviteStatus, ServerMessage } from '@codeshare/shared'
+import type { InviteStatus, ServerMessage } from '@codehop/shared'
 import type { Logger } from './log'
 import type { PresenceService } from './presence'
 import type { Result, RoomManager } from './rooms/RoomManager'

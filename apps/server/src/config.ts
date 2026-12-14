@@ -5,7 +5,7 @@ import {
   INVITE_TTL_MS,
   JOIN_REQUEST_TTL_MS,
   LOCK_RELEASE_DELAY_MS,
-} from '@codeshare/shared'
+} from '@codehop/shared'
 
 const DEV_ORIGINS = 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173'
 

@@ -1,6 +1,6 @@
-# CodeShare — Build Spec
+# Codehop — Build Spec
 
-> Working name: **CodeShare** (rename freely). This file is the single source of truth for the build.
+> Working name: **Codehop** (rename freely). This file is the single source of truth for the build.
 > If anything here is ambiguous or conflicts with a library's real behaviour, **stop and ask** instead of guessing.
 
 ---
@@ -234,7 +234,7 @@ Render's free service sleeps after ~15 minutes without inbound traffic, takes ~1
 
 Generated **client-side** from data the client already holds (no server load). The Export menu appears only if the export policy allows this user.
 
-- **Markdown** (`codeshare-K7Q4MX-2026-12-11.md`): title, export time, participants' names; chat transcript (`**Name** · time` + text; code blocks kept); then each tab as `## title` plus a fenced block with the language.
+- **Markdown** (`codehop-K7Q4MX-2026-12-11.md`): title, export time, participants' names; chat transcript (`**Name** · time` + text; code blocks kept); then each tab as `## title` plus a fenced block with the language.
 - **Tabs as files (.zip)** via `fflate`: one file per tab with the right extension, plus `chat.md`.
 - **JSON**: versioned schema defined in `packages/shared` (Zod), `{ schemaVersion: 1, roomCode, exportedAt, settings, participants: [{ name }], messages, tabs: [{ title, language, content }] }`. **No IPs or clientIds.**
 

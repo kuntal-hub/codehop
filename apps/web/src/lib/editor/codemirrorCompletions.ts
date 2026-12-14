@@ -1,6 +1,6 @@
 import { snippetCompletion, type Completion, type CompletionSource } from '@codemirror/autocomplete'
 import { EditorState, type Extension } from '@codemirror/state'
-import type { TabLanguage } from '@codeshare/shared'
+import type { TabLanguage } from '@codehop/shared'
 import { codemirrorSnippetBody, DEFAULT_WORD_PATTERN, LANGUAGE_COMPLETIONS } from './completionData'
 import { documentWords } from './documentWords'
 

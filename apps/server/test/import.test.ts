@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { generateRoomCode, type ImportedMessage } from '@codeshare/shared'
+import { generateRoomCode, type ImportedMessage } from '@codehop/shared'
 import type { ServerConfig } from '../src/config'
 import { deriveMemberId } from '../src/crypto'
 import { sleep, startServer, testId, TestClient, type TestServer } from './helpers'

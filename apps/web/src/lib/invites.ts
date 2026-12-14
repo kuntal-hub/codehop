@@ -1,4 +1,4 @@
-import type { ServerMessageOf } from '@codeshare/shared'
+import type { ServerMessageOf } from '@codehop/shared'
 import { toast } from 'sonner'
 import { useConnection } from '@/store/connection'
 import { setSentInvite } from '@/store/invites'

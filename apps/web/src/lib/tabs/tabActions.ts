@@ -10,7 +10,7 @@ import {
   type RoomView,
   type TabLanguage,
   type TabMeta,
-} from '@codeshare/shared'
+} from '@codehop/shared'
 import { monotonicFactory } from 'ulid'
 import { toast } from 'sonner'
 import { useConnection } from '@/store/connection'

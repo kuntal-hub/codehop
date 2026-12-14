@@ -1,4 +1,4 @@
-import type { JoinRequestView } from '@codeshare/shared'
+import type { JoinRequestView } from '@codehop/shared'
 import { useEffect, useState } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { Button } from '@/components/ui/button'

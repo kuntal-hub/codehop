@@ -1,4 +1,4 @@
-import type { ChatMessage } from '@codeshare/shared'
+import type { ChatMessage } from '@codehop/shared'
 import { describe, expect, it } from 'vitest'
 import {
   applyDeleted,

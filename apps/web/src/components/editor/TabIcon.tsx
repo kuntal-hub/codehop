@@ -1,4 +1,4 @@
-import { TAB_LANGUAGES, type TabLanguage } from '@codeshare/shared'
+import { TAB_LANGUAGES, type TabLanguage } from '@codehop/shared'
 import { FILE_ICONS, fileIconName } from '@/lib/editor/fileIcons'
 import { cn } from '@/lib/utils'
 

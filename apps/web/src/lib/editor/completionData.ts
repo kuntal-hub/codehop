@@ -1,4 +1,4 @@
-import type { TabLanguage } from '@codeshare/shared'
+import type { TabLanguage } from '@codehop/shared'
 
 /**
  * Suggestions for languages that have no language service in the browser: keywords, common

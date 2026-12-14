@@ -74,6 +74,42 @@ test('the host invites one of their people, who joins without approval', async (
   await expect(ana.getByTestId('invite-row')).toHaveCount(0)
 })
 
+test('the explorer lists your people online, and the host invites from there', async ({
+  browser,
+}) => {
+  const ana = await newPage(browser)
+  const first = await createRoom(ana, 'Ana')
+  const ben = await newPage(browser)
+  await joinByLink(ben, first, 'Ben')
+  await expect(ana.getByTestId('status-members')).toContainText('2/')
+  await peopleNames(ben)
+  await peopleNames(ana)
+  await expect(
+    ana.getByTestId('person-row').filter({ hasText: 'Ben' }).getByTestId('person-status'),
+  ).toHaveText('Online')
+
+  // A new room; the "N of your people are online" toast is ignored and goes away.
+  await ana.getByRole('button', { name: 'Create room' }).click()
+  await expect(ana).toHaveURL(/\/room\//)
+  await toast(ana).getByRole('button', { name: 'Close toast' }).click()
+
+  const section = ana.getByTestId('explorer-online-people')
+  await expect(section).toContainText('Your people online (1)')
+  const row = section.getByTestId('invite-row').filter({ hasText: 'Ben' })
+  await expect(row.getByTestId('invite-note')).toHaveText('Online')
+  await row.getByRole('button', { name: 'Invite' }).click()
+  await expect(row.getByTestId('invite-note')).toContainText('Invited')
+
+  await toast(ben).getByRole('button', { name: 'Join', exact: true }).click()
+  await expect(ben).toHaveURL(/\/room\//)
+  await expect(ana.getByTestId('status-members')).toContainText('2/')
+  // Ben is here now, so he leaves the list.
+  await expect(section).toContainText('Your people online (0)')
+
+  // Members see their own people online too, but can't invite.
+  await expect(ben.getByTestId('explorer-online-people')).toContainText('Your people online (0)')
+})
+
 test('accepting an invite from inside another room moves you over', async ({ browser }) => {
   const ana = await newPage(browser)
   const first = await createRoom(ana, 'Ana')

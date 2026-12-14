@@ -1,4 +1,4 @@
-import { TAB_LANGUAGES, type TabMeta } from '@codeshare/shared'
+import { TAB_LANGUAGES, type TabMeta } from '@codehop/shared'
 import { Codicon } from '@/components/Codicon'
 import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
 import { Tooltip } from '@/components/ui/tooltip'

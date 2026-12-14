@@ -1,4 +1,4 @@
-import type { ChatMessage } from '@codeshare/shared'
+import type { ChatMessage } from '@codehop/shared'
 import { toast } from 'sonner'
 import { usePrefs } from '@/store/prefs'
 import { copyText, copyWithToast } from '../clipboard'

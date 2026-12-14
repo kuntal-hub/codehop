@@ -1,4 +1,4 @@
-import { extractRoomCode, formatRoomCode, formatRoomCodeInput } from '@codeshare/shared'
+import { extractRoomCode, formatRoomCode, formatRoomCodeInput } from '@codehop/shared'
 import type { ClipboardEvent } from 'react'
 import { cn } from '@/lib/utils'
 

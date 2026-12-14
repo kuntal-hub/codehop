@@ -1,4 +1,4 @@
-import type { TabMeta } from '@codeshare/shared'
+import type { TabMeta } from '@codehop/shared'
 import { tabPermissions, type TabPermissions } from '@/lib/tabs/permissions'
 import { useRoom } from '@/store/room'
 

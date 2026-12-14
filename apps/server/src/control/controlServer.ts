@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import { WebSocketServer, type RawData, type WebSocket } from 'ws'
-import { parseClientMessage, type ClientMessage, type ServerMessage } from '@codeshare/shared'
+import { parseClientMessage, type ClientMessage, type ServerMessage } from '@codehop/shared'
 import type { ContentBudget } from '../budget'
 import type { ServerConfig } from '../config'
 import { derivePublicId } from '../crypto'

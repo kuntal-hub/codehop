@@ -1,4 +1,4 @@
-import type { ChatMessage, ClientMessageOf, RoomView } from '@codeshare/shared'
+import type { ChatMessage, ClientMessageOf, RoomView } from '@codehop/shared'
 import { toast } from 'sonner'
 import { monotonicFactory } from 'ulid'
 import { useChat } from '@/store/chat'

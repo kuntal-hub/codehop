@@ -1,4 +1,4 @@
-import { parseServerMessage, type ClientMessage, type ServerMessage } from '@codeshare/shared'
+import { parseServerMessage, type ClientMessage, type ServerMessage } from '@codehop/shared'
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected'
 

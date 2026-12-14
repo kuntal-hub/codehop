@@ -6,7 +6,7 @@ import {
   roomJson,
   roomMarkdown,
   type RoomExport,
-} from '@codeshare/shared'
+} from '@codehop/shared'
 import { toast } from 'sonner'
 import { useChat } from '@/store/chat'
 import { useRoom } from '@/store/room'

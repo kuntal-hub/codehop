@@ -1,4 +1,4 @@
-import type { InviteStatus } from '@codeshare/shared'
+import type { InviteStatus } from '@codehop/shared'
 import { create } from 'zustand'
 
 export interface SentInvite {

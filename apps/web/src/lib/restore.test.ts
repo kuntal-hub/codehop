@@ -1,4 +1,4 @@
-import { DEFAULT_ROOM_SETTINGS, type ChatMessage, type TabMeta } from '@codeshare/shared'
+import { DEFAULT_ROOM_SETTINGS, type ChatMessage, type TabMeta } from '@codehop/shared'
 import { describe, expect, it } from 'vitest'
 import { mergeRestored, type ChatEntry } from '@/store/chatModel'
 import type { MemberInfo, RoomInfo } from '@/store/roomModel'

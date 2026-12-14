@@ -6,7 +6,7 @@ import {
   type ChatMessage,
   type RestoreSnapshot,
   type TabMeta,
-} from '@codeshare/shared'
+} from '@codehop/shared'
 import type { ChatEntry } from '@/store/chatModel'
 import type { MemberInfo, RoomInfo } from '@/store/roomModel'
 

@@ -70,14 +70,14 @@ export function parseRoomExport(text: string): ParsedExport {
     return { ok: false, reason: 'not_json', message: 'This file isn’t valid JSON.' }
   }
   if (typeof data !== 'object' || data === null || !('schemaVersion' in data)) {
-    return { ok: false, reason: 'not_export', message: 'This isn’t a CodeShare export.' }
+    return { ok: false, reason: 'not_export', message: 'This isn’t a Codehop export.' }
   }
   const version = data.schemaVersion
   if (typeof version === 'number' && version > EXPORT_SCHEMA_VERSION) {
     return {
       ok: false,
       reason: 'newer',
-      message: 'This export was made by a newer version of CodeShare.',
+      message: 'This export was made by a newer version of Codehop.',
     }
   }
   const parsed = roomExportSchema.safeParse(data)
@@ -122,9 +122,9 @@ export function localDateTime(ms: number): string {
   return `${localDate(ms)} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-/** `codeshare-K7Q4MX-2026-12-14.md` */
+/** `codehop-K7Q4MX-2026-12-14.md` */
 export function exportFileName(roomCode: string, ext: string, now: number): string {
-  return `codeshare-${roomCode}-${localDate(now)}.${ext}`
+  return `codehop-${roomCode}-${localDate(now)}.${ext}`
 }
 
 /** One file name per tab, numbered when two would clash (`main.ts`, `main-2.ts`). */
@@ -195,7 +195,7 @@ export function roomMarkdown(data: RoomExport, opts: MarkdownOptions = {}): stri
   const code = `${data.roomCode.slice(0, 3)}-${data.roomCode.slice(3)}`
   const names = data.participants.map((p) => p.name).join(', ')
   const lines = [
-    `# CodeShare room ${code}`,
+    `# Codehop room ${code}`,
     '',
     `Exported ${time(Date.parse(data.exportedAt))}${names ? ` · Participants: ${names}` : ''}`,
     '',

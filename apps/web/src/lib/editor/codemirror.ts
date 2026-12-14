@@ -12,7 +12,7 @@ import {
 import { EditorState, type Extension } from '@codemirror/state'
 import { EditorView, highlightWhitespace } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
-import type { TabLanguage } from '@codeshare/shared'
+import type { TabLanguage } from '@codehop/shared'
 import type { ResolvedEditorSettings } from '@/store/editorPrefs'
 import { completionsFor } from './codemirrorCompletions'
 

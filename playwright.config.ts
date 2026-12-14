@@ -36,7 +36,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'pnpm --filter @codeshare/server exec tsx src/index.ts',
+      command: 'pnpm --filter @codehop/server exec tsx src/index.ts',
       url: 'http://localhost:8787/health',
       reuseExistingServer: !isCI,
       // Every browser context shares one IP here, so allow more room creations per minute.
@@ -50,7 +50,7 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      command: 'pnpm --filter @codeshare/web build && pnpm --filter @codeshare/web preview',
+      command: 'pnpm --filter @codehop/web build && pnpm --filter @codehop/web preview',
       url: 'http://localhost:4173',
       reuseExistingServer: !isCI,
       timeout: 120_000,

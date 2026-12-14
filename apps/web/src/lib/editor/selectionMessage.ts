@@ -1,4 +1,4 @@
-import type { TabMeta } from '@codeshare/shared'
+import type { TabMeta } from '@codehop/shared'
 
 /** Longest fence of backticks inside `code`, so our fence can be one longer. */
 function fenceFor(code: string): string {

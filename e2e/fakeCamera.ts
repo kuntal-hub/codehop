@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import QRCode from 'qrcode'
 
 /** Chromium reads its fake camera from this file when a page opens the camera. */
-export const FAKE_CAMERA_FILE = join(tmpdir(), 'codeshare-e2e-camera.y4m')
+export const FAKE_CAMERA_FILE = join(tmpdir(), 'codehop-e2e-camera.y4m')
 
 const W = 640
 const H = 480

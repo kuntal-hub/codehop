@@ -1,4 +1,4 @@
-import { LIMITS, utf8ByteLength, type TabMeta } from '@codeshare/shared'
+import { LIMITS, utf8ByteLength, type TabMeta } from '@codehop/shared'
 import { toast } from 'sonner'
 import { sendChat } from '../chat/chatActions'
 import { getActiveEditor } from './activeEditor'

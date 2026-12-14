@@ -43,7 +43,7 @@ ORDER BY name;`,
   [
     'json',
     `{
-  "name": "codeshare",
+  "name": "codehop",
   "private": true
 }`,
   ],

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { LIMITS } from '@codeshare/shared'
+import { LIMITS } from '@codehop/shared'
 import type { ServerConfig } from '../src/config'
 import { sleep, startServer, testId, TestClient, type TestServer } from './helpers'
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LIMITS, type TabMeta } from '@codeshare/shared'
+import { LIMITS, type TabMeta } from '@codehop/shared'
 import { tabPermissions } from '@/lib/tabs/permissions'
 import { neighbourAfterClose, newFileNameError, nextUntitled, uniqueTitle, upsertTab } from './tabs'
 

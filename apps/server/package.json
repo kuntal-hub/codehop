@@ -1,5 +1,5 @@
 {
-  "name": "@codeshare/server",
+  "name": "@codehop/server",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@codeshare/shared": "workspace:*",
+    "@codehop/shared": "workspace:*",
     "@hocuspocus/server": "^4.10.0",
     "bowser": "^2.15.1",
     "lib0": "^0.2.121",

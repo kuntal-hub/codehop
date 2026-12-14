@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { LIMITS, tabTitleSchema, type TabMeta } from '@codeshare/shared'
+import { LIMITS, tabTitleSchema, type TabMeta } from '@codehop/shared'
 
 interface TabsState {
   /** Open tabs in creation order. */

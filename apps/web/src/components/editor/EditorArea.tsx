@@ -1,4 +1,4 @@
-import type { TabMeta } from '@codeshare/shared'
+import type { TabMeta } from '@codehop/shared'
 import { lazy, Suspense } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { Button } from '@/components/ui/button'

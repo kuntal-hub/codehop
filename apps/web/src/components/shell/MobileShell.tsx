@@ -1,11 +1,9 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router'
 import { ChatPanel } from '@/components/chat/ChatPanel'
 import { Codicon } from '@/components/Codicon'
 import { EditorArea } from '@/components/editor/EditorArea'
 import { EXPORT_FORMATS, EXPORT_POLICY_NOTE, exportRoom } from '@/lib/export/exportRoom'
 import { useCanExport } from '@/lib/export/useCanExport'
-import { leaveRoom } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/store/chat'
 import { usePrefs } from '@/store/prefs'
@@ -14,6 +12,7 @@ import { requestTerminalFocus } from '@/store/terminal'
 import {
   focusChatInput,
   registerShell,
+  setLeaveConfirmOpen,
   setShareOpen,
   setTerminalShown,
   shell,
@@ -136,7 +135,6 @@ function MoreRow({
 }
 
 function MoreView() {
-  const navigate = useNavigate()
   const exportAllowed = useCanExport()
   const theme = usePrefs((s) => s.theme)
   const toggleTheme = usePrefs((s) => s.toggleTheme)
@@ -184,8 +182,7 @@ function MoreView() {
         <MoreRow
           icon="sign-out"
           onClick={() => {
-            leaveRoom()
-            void navigate('/')
+            setLeaveConfirmOpen(true)
           }}
         >
           Leave room

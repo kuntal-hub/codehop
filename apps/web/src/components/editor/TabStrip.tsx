@@ -1,4 +1,4 @@
-import { LIMITS, TAB_LANGUAGES, type TabMeta } from '@codeshare/shared'
+import { LIMITS, TAB_LANGUAGES, type TabMeta } from '@codehop/shared'
 import { useEffect, useRef, useState } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'

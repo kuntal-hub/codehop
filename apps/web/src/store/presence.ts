@@ -1,4 +1,4 @@
-import type { PresenceEntry } from '@codeshare/shared'
+import type { PresenceEntry } from '@codehop/shared'
 import { create } from 'zustand'
 
 interface PresenceState {

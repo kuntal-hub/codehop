@@ -1,4 +1,4 @@
-import { extractRoomCode, formatRoomCode } from '@codeshare/shared'
+import { extractRoomCode, formatRoomCode } from '@codehop/shared'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { Codicon } from '@/components/Codicon'

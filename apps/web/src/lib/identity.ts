@@ -1,4 +1,4 @@
-import { clientIdSchema, hostSecretSchema, tokenSchema } from '@codeshare/shared'
+import { clientIdSchema, hostSecretSchema, tokenSchema } from '@codehop/shared'
 import { z } from 'zod'
 import { local, session } from './storage'
 

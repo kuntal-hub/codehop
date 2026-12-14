@@ -1,4 +1,4 @@
-import type { ChatMessage } from '@codeshare/shared'
+import type { ChatMessage } from '@codehop/shared'
 
 /** A message in the UI. `pending` = sent locally, not yet confirmed by the server (⏳). */
 export type ChatEntry = ChatMessage & { pending?: true }

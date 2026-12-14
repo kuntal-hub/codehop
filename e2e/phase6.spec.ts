@@ -37,7 +37,7 @@ test('export as Markdown and JSON, then create a new room from the JSON', async 
   await sendChat(ben, 'hello from Ben')
 
   const md = await exportAs(ben, /Markdown/)
-  expect(md.name).toMatch(new RegExp(`^codeshare-${code}-\\d{4}-\\d{2}-\\d{2}\\.md$`))
+  expect(md.name).toMatch(new RegExp(`^codehop-${code}-\\d{4}-\\d{2}-\\d{2}\\.md$`))
   expect(md.text).toContain('hello from Ben')
   expect(md.text).toContain('const shared = true')
 

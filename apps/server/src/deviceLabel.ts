@@ -1,5 +1,5 @@
 import Bowser from 'bowser'
-import { LIMITS } from '@codeshare/shared'
+import { LIMITS } from '@codehop/shared'
 
 /** `Chrome on Android`, `Safari on iOS`, … Parsed from the WebSocket upgrade's User-Agent. */
 export function deviceLabelFromUserAgent(userAgent: string | undefined): string {

@@ -1,4 +1,4 @@
-import { LIMITS, TAB_LANGUAGES, tabLanguageFromFileName } from '@codeshare/shared'
+import { LIMITS, TAB_LANGUAGES, tabLanguageFromFileName } from '@codehop/shared'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cancelNewFile, createNamedTab } from '@/lib/tabs/tabActions'

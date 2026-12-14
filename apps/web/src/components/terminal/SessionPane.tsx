@@ -1,4 +1,4 @@
-import { formatRoomCode } from '@codeshare/shared'
+import { formatRoomCode } from '@codehop/shared'
 import {
   useEffect,
   useLayoutEffect,
@@ -51,7 +51,7 @@ function usePromptInfo(): PromptInfo {
   const code = useRoom((s) => s.info?.code)
   const host = useRoom((s) => s.info?.viewerRole === 'host')
   const tab = useTabs((s) => s.tabs.find((t) => t.id === s.activeId)?.title ?? null)
-  return { user, room: code !== undefined ? formatRoomCode(code) : 'codeshare', tab, host }
+  return { user, room: code !== undefined ? formatRoomCode(code) : 'codehop', tab, host }
 }
 
 /**

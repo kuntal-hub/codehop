@@ -1,5 +1,5 @@
 {
-  "name": "@codeshare/web",
+  "name": "@codehop/web",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -31,7 +31,7 @@
     "@codemirror/legacy-modes": "^6.5.5",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
-    "@codeshare/shared": "workspace:*",
+    "@codehop/shared": "workspace:*",
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@hocuspocus/provider": "^4.10.0",
     "@lezer/highlight": "^1.2.5",

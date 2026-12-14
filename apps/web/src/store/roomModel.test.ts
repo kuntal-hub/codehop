@@ -1,4 +1,4 @@
-import { DEFAULT_ROOM_SETTINGS } from '@codeshare/shared'
+import { DEFAULT_ROOM_SETTINGS } from '@codehop/shared'
 import { describe, expect, it } from 'vitest'
 import {
   applyHostChange,

@@ -5,7 +5,7 @@ import {
   type RoomExport,
   type RoomSettings,
   type ServerMessage,
-} from '@codeshare/shared'
+} from '@codehop/shared'
 import { toast } from 'sonner'
 import { useChat } from '@/store/chat'
 import { inRestoreWindow, useConnection } from '@/store/connection'

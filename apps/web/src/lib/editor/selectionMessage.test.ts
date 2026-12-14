@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { TabMeta } from '@codeshare/shared'
+import type { TabMeta } from '@codehop/shared'
 import { selectionMessage } from './selectionMessage'
 
 const tab: TabMeta = {

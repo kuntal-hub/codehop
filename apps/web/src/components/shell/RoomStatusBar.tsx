@@ -1,4 +1,4 @@
-import { TAB_LANGUAGES, formatRoomCode } from '@codeshare/shared'
+import { TAB_LANGUAGES, formatRoomCode } from '@codehop/shared'
 import { Codicon } from '@/components/Codicon'
 import { LanguageMenu } from '@/components/editor/LanguageMenu'
 import { copyWithToast } from '@/lib/clipboard'

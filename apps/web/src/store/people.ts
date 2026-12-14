@@ -1,4 +1,4 @@
-import type { PublicId } from '@codeshare/shared'
+import type { PublicId } from '@codehop/shared'
 import { create } from 'zustand'
 import { local } from '@/lib/storage'
 import {

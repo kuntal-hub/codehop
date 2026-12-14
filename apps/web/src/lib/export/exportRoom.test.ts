@@ -1,4 +1,4 @@
-import { EXPORT_SCHEMA_VERSION, type RoomExport } from '@codeshare/shared'
+import { EXPORT_SCHEMA_VERSION, type RoomExport } from '@codehop/shared'
 import { strFromU8, unzipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import { batchBySize, CHAT_BATCH_BYTES } from '../restore'

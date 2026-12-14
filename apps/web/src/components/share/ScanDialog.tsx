@@ -1,4 +1,4 @@
-import { extractRoomCode } from '@codeshare/shared'
+import { extractRoomCode } from '@codehop/shared'
 import { useEffect, useRef, useState } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { Dialog } from '@/components/ui/dialog'
@@ -90,7 +90,7 @@ function Viewfinder({ onCode }: { onCode: (code: string) => void }) {
         </p>
       ) : (
         <p className="text-muted text-[13px]" role="status">
-          {notARoom ? 'That QR code isn’t a CodeShare room. Keep looking…' : 'Looking for a code…'}
+          {notARoom ? 'That QR code isn’t a Codehop room. Keep looking…' : 'Looking for a code…'}
         </p>
       )}
     </div>

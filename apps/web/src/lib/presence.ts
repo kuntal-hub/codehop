@@ -1,4 +1,4 @@
-import type { PresenceEntry } from '@codeshare/shared'
+import type { PresenceEntry } from '@codehop/shared'
 import { renamePerson, usePeople } from '@/store/people'
 import { usePrefs } from '@/store/prefs'
 import { applyPresence, clearPresence } from '@/store/presence'
