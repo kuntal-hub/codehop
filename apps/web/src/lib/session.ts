@@ -59,30 +59,58 @@ import {
 /** How often to try a room the restarted server doesn't know yet, while it may be restored. */
 const RESTORE_RETRY_MS = 3000
 
-let started = false
+/** Undoes what `startSession` set up, while the session is running. */
+let stopRunning: (() => void)[] | null = null
+/** Whether the session ran before (it is started again after solo stopped it). */
+let ranBefore = false
 /** A `room:restore` for this room is in flight (sent again if the socket drops meanwhile). */
 let restoringCode: string | null = null
 let retryTimer: ReturnType<typeof setTimeout> | null = null
 /** An export to load into the room being created (§10). */
 let pendingImport: { data: RoomExport; includeChat: boolean } | null = null
 
+/**
+ * Starts talking to the server: the wake-up fetch, the control socket (reconnecting on its own),
+ * presence and the lifecycle heartbeat. Does nothing while the session is running; starts it
+ * again after `stopSession`.
+ */
 export function startSession(): void {
-  if (started) return
-  started = true
+  if (stopRunning) return
+  // Back from solo: the server may have gone to sleep meanwhile, so count the wake-up from now.
+  if (ranBefore) useConnection.setState({ offlineSince: Date.now() })
+  ranBefore = true
   // Wake the backend as early as possible (Render free tier sleeps).
   void fetch(HEALTH_URL, { cache: 'no-store' }).catch(() => undefined)
-  control.onStatus((status) => {
-    const now = Date.now()
-    useConnection.setState((s) => ({
-      status,
-      since: now,
-      offlineSince: status === 'connected' ? null : (s.offlineSince ?? now),
-    }))
-  })
-  control.onMessage(handleMessage)
-  startPresence()
+  stopRunning = [
+    control.onStatus((status) => {
+      const now = Date.now()
+      useConnection.setState((s) => ({
+        status,
+        since: now,
+        offlineSince: status === 'connected' ? null : (s.offlineSince ?? now),
+      }))
+    }),
+    control.onMessage(handleMessage),
+    startPresence(),
+  ]
   control.start()
-  startLifecycle()
+  stopRunning.push(startLifecycle())
+}
+
+/**
+ * Stops talking to the server (solo contacts it in no way): closes the control socket without
+ * reconnecting, and stops presence and the heartbeat, so this user shows as offline to their
+ * people and the server may sleep. `startSession` starts it again. Leave any room first: a room
+ * needs the session.
+ */
+export function stopSession(): void {
+  const running = stopRunning
+  if (!running) return
+  stopRunning = null
+  resetFlow()
+  // Still listening: the stores hear that the socket is gone (status, presence cleared).
+  control.stop()
+  for (const stop of running) stop()
 }
 
 // ---------------------------------------------------------------------------

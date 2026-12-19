@@ -1,0 +1,208 @@
+import type { ClientMessage, ServerMessage } from '@codehop/shared'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useConnection } from '@/store/connection'
+import { usePeople } from '@/store/people'
+import type { Person } from '@/store/peopleModel'
+import type { ConnectionStatus } from './control/ControlClient'
+
+/*
+ * The server session: started by the home, join-link and room pages, stopped by solo (which must
+ * not contact the server) and started again when a page needs it.
+ */
+
+const h = vi.hoisted(() => {
+  const statusFns = new Set<(s: ConnectionStatus) => void>()
+  const messageFns = new Set<(m: ServerMessage) => void>()
+  const sent: ClientMessage[] = []
+  let running = false
+  const control = {
+    starts: 0,
+    stops: 0,
+    get isReady() {
+      return running
+    },
+    start() {
+      if (running) return
+      running = true
+      this.starts++
+      for (const fn of statusFns) fn('connecting')
+    },
+    stop() {
+      running = false
+      this.stops++
+      for (const fn of statusFns) fn('disconnected')
+    },
+    send(msg: ClientMessage) {
+      if (!running) return false
+      sent.push(msg)
+      return true
+    },
+    onStatus(fn: (s: ConnectionStatus) => void) {
+      statusFns.add(fn)
+      return () => statusFns.delete(fn)
+    },
+    onMessage(fn: (m: ServerMessage) => void) {
+      messageFns.add(fn)
+      return () => messageFns.delete(fn)
+    },
+  }
+  /** Connects: the server's welcome arrives. */
+  const welcome = () => {
+    for (const fn of statusFns) fn('connected')
+    for (const fn of messageFns) {
+      fn({
+        type: 'welcome',
+        bootId: 'boot-1',
+        uptimeSec: 100,
+        restoreWindowSec: 60,
+        publicId: '00000000-0000-4000-8000-000000000000',
+      })
+    }
+  }
+  return { statusFns, messageFns, sent, control, welcome }
+})
+
+vi.mock('./connection', () => ({ control: h.control }))
+vi.mock('sonner', () => ({
+  toast: Object.assign(vi.fn(), {
+    error: vi.fn(),
+    success: vi.fn(),
+    warning: vi.fn(),
+    dismiss: vi.fn(),
+  }),
+}))
+
+/** A document and window to listen on (the tests run without a DOM). */
+class FakeTarget extends EventTarget {
+  listeners = new Map<string, number>()
+  visibilityState: 'visible' | 'hidden' = 'visible'
+  matchMedia = () => ({ matches: false, addEventListener: () => undefined })
+  location = { protocol: 'http:', hostname: 'localhost', origin: 'http://localhost:4173' }
+  override addEventListener(type: string, fn: EventListenerOrEventListenerObject | null): void {
+    this.listeners.set(type, (this.listeners.get(type) ?? 0) + 1)
+    super.addEventListener(type, fn)
+  }
+  override removeEventListener(type: string, fn: EventListenerOrEventListenerObject | null): void {
+    this.listeners.set(type, (this.listeners.get(type) ?? 0) - 1)
+    super.removeEventListener(type, fn)
+  }
+}
+
+const fakeDocument = new FakeTarget()
+const fakeWindow = new FakeTarget()
+const fetchMock = vi.fn(() => Promise.resolve(new Response()))
+vi.stubGlobal('document', fakeDocument)
+vi.stubGlobal('window', fakeWindow)
+vi.stubGlobal('fetch', fetchMock)
+
+const { startSession, stopSession } = await import('./session')
+
+const PERSON: Person = {
+  publicId: '11111111-1111-4111-8111-111111111111',
+  name: 'Ana',
+  hostedMe: true,
+  joinedMine: false,
+  firstMet: 1,
+  lastTogether: 1,
+}
+
+function sentOf(type: ClientMessage['type']): ClientMessage[] {
+  return h.sent.filter((m) => m.type === type)
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  h.sent.length = 0
+  h.control.starts = 0
+  h.control.stops = 0
+  fetchMock.mockClear()
+  fakeDocument.visibilityState = 'visible'
+})
+
+afterEach(() => {
+  stopSession()
+  vi.useRealTimers()
+})
+
+describe('the server session', () => {
+  it('starts once while it is running', () => {
+    startSession()
+    const listeners = h.statusFns.size
+    startSession()
+    expect(h.control.starts).toBe(1)
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(h.statusFns.size).toBe(listeners)
+    expect(h.messageFns.size).toBe(1)
+  })
+
+  it('stops the socket, presence and the heartbeat, and leaves nothing listening', () => {
+    const storageBefore = fakeWindow.listeners.get('storage') ?? 0
+    startSession()
+    h.welcome()
+    expect(sentOf('presence:sync')).toHaveLength(1)
+    vi.advanceTimersByTime(4 * 60_000)
+    expect(sentOf('heartbeat')).toHaveLength(1)
+
+    stopSession()
+    expect(h.control.stops).toBe(1)
+    expect(useConnection.getState().status).toBe('disconnected')
+    expect(h.statusFns.size).toBe(0)
+    expect(h.messageFns.size).toBe(0)
+    expect(fakeDocument.listeners.get('visibilitychange')).toBe(0)
+    expect(fakeWindow.listeners.get('storage')).toBe(storageBefore)
+
+    // Nothing is sent or reconnected any more: no heartbeat, no presence, no resume when shown.
+    h.sent.length = 0
+    vi.advanceTimersByTime(30 * 60_000)
+    usePeople.setState({ people: [PERSON] })
+    fakeDocument.dispatchEvent(new Event('visibilitychange'))
+    expect(h.sent).toEqual([])
+    expect(h.control.starts).toBe(1)
+  })
+
+  it('does nothing when stopped while not running', () => {
+    stopSession()
+    stopSession()
+    expect(h.control.stops).toBe(0)
+  })
+
+  it('starts again after a stop, exactly once', () => {
+    const storageBefore = fakeWindow.listeners.get('storage') ?? 0
+    startSession()
+    stopSession()
+    startSession()
+    startSession()
+    expect(h.control.starts).toBe(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fakeDocument.listeners.get('visibilitychange')).toBe(1)
+    expect(fakeWindow.listeners.get('storage')).toBe(storageBefore + 1)
+    expect(h.messageFns.size).toBe(1)
+
+    // One welcome, one presence sync and one heartbeat: no handler left over from the first run.
+    h.welcome()
+    expect(sentOf('presence:sync')).toHaveLength(1)
+    vi.advanceTimersByTime(4 * 60_000)
+    expect(sentOf('heartbeat')).toHaveLength(1)
+    usePeople.setState({ people: [] })
+    expect(sentOf('presence:sync')).toHaveLength(2)
+    expect(useConnection.getState().status).toBe('connected')
+  })
+
+  it('a page hidden long enough stays stopped once the session is stopped', () => {
+    startSession()
+    h.welcome()
+    fakeDocument.visibilityState = 'hidden'
+    fakeDocument.dispatchEvent(new Event('visibilitychange'))
+    vi.advanceTimersByTime(10 * 60_000)
+    expect(h.control.stops).toBe(1)
+
+    stopSession()
+    fakeDocument.visibilityState = 'visible'
+    fakeDocument.dispatchEvent(new Event('visibilitychange'))
+    expect(h.control.starts).toBe(1)
+
+    // Started again: the hidden-page pause is forgotten.
+    startSession()
+    expect(h.control.starts).toBe(2)
+  })
+})

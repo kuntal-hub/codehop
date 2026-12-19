@@ -11,28 +11,43 @@ import { local } from './storage'
  * people or the "Appear offline" switch changes.
  */
 
-let started = false
+/** Stops presence, while it is started. */
+let stopPresence: (() => void) | null = null
 /** What the current connection was last sent, to skip repeats. */
 let lastSent: string | null = null
 
-export function startPresence(): void {
-  if (started) return
-  started = true
-  usePeople.subscribe(() => {
-    syncPresence()
-  })
-  usePrefs.subscribe((s, prev) => {
-    if (s.appearOffline !== prev.appearOffline) syncPresence()
-  })
-  // "Appear offline" in one tab applies to every tab of this browser.
-  local.onChange('appearOffline', () => {
-    usePrefs.setState({ appearOffline: local.get('appearOffline') === '1' })
-  })
-  control.onStatus((status) => {
-    if (status === 'connected') return
+/** Starts keeping the server told (see above), until the returned stop. */
+export function startPresence(): () => void {
+  if (stopPresence) return stopPresence
+  // Started again (back from solo): another tab may have changed "Appear offline" meanwhile.
+  const appearOffline = local.get('appearOffline') === '1'
+  if (usePrefs.getState().appearOffline !== appearOffline) usePrefs.setState({ appearOffline })
+  const stops = [
+    usePeople.subscribe(() => {
+      syncPresence()
+    }),
+    usePrefs.subscribe((s, prev) => {
+      if (s.appearOffline !== prev.appearOffline) syncPresence()
+    }),
+    // "Appear offline" in one tab applies to every tab of this browser.
+    local.onChange('appearOffline', () => {
+      usePrefs.setState({ appearOffline: local.get('appearOffline') === '1' })
+    }),
+    control.onStatus((status) => {
+      if (status === 'connected') return
+      lastSent = null
+      clearPresence()
+    }),
+  ]
+  const stop = () => {
+    if (stopPresence !== stop) return
+    stopPresence = null
+    for (const fn of stops) fn()
     lastSent = null
     clearPresence()
-  })
+  }
+  stopPresence = stop
+  return stop
 }
 
 /** Sends our list and switch, unless the server already has exactly these. */

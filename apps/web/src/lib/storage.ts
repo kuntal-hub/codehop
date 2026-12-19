@@ -27,11 +27,15 @@ export const local = {
       localStorage.removeItem(PREFIX + key)
     }, undefined)
   },
-  /** Calls `fn` when another tab changes `key` (or clears storage). */
-  onChange: (key: string, fn: () => void): void => {
-    window.addEventListener('storage', (e) => {
+  /** Calls `fn` when another tab changes `key` (or clears storage), until the returned stop. */
+  onChange: (key: string, fn: () => void): (() => void) => {
+    const listener = (e: StorageEvent) => {
       if (e.key === null || e.key === PREFIX + key) fn()
-    })
+    }
+    window.addEventListener('storage', listener)
+    return () => {
+      window.removeEventListener('storage', listener)
+    }
   },
 }
 

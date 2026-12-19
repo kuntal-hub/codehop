@@ -11,21 +11,36 @@ import { pauseCollab, resumeCollab } from './tabs/tabActions'
  */
 export const HIDDEN_PAUSE_MS = 10 * 60_000
 
-let started = false
+/** Stops the lifecycle, while it is started. */
+let stopLifecycle: (() => void) | null = null
 let lastBeat = 0
 let beatTimer: ReturnType<typeof setInterval> | null = null
 let hiddenTimer: ReturnType<typeof setTimeout> | null = null
 let paused = false
 
-export function startLifecycle(): void {
-  if (started) return
-  started = true
+/** Starts the heartbeat and the hidden-page pause, until the returned stop. */
+export function startLifecycle(): () => void {
+  if (stopLifecycle) return stopLifecycle
   // The socket counts as a heartbeat when it (re)connects.
-  control.onStatus((status) => {
+  const offStatus = control.onStatus((status) => {
     if (status === 'connected') lastBeat = Date.now()
   })
   document.addEventListener('visibilitychange', onVisibilityChange)
+  const stop = () => {
+    if (stopLifecycle !== stop) return
+    stopLifecycle = null
+    offStatus()
+    document.removeEventListener('visibilitychange', onVisibilityChange)
+    if (beatTimer) clearInterval(beatTimer)
+    beatTimer = null
+    if (hiddenTimer) clearTimeout(hiddenTimer)
+    hiddenTimer = null
+    // Whoever stops the lifecycle stops the socket too: nothing is left to resume.
+    paused = false
+  }
+  stopLifecycle = stop
   onVisibilityChange()
+  return stop
 }
 
 function onVisibilityChange(): void {

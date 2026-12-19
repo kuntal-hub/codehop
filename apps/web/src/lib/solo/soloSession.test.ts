@@ -6,12 +6,14 @@ import type { RoomInfo } from '@/store/roomModel'
 import { useTabs } from '@/store/tabs'
 import { useWorkspace } from '@/store/workspace'
 import {
+  cancelSoloShare,
   discardSolo,
   enterSolo,
   leaveSolo,
   shareSoloAsRoom,
   soloRoomExport,
   soloShareCheck,
+  type ShareResult,
 } from './soloSession'
 import type { SoloMeta } from './soloMeta'
 
@@ -102,18 +104,27 @@ vi.mock('../tabs/tabActions', () => ({
 
 vi.mock('../invites', () => ({ hasPendingJoin: () => h.pendingJoin }))
 
-vi.mock('../session', () => ({
-  startSession: () => {
-    h.events.push('start session')
-  },
-  createRoom: (settings: unknown, job: { data: RoomExport; includeChat: boolean }) => {
-    h.events.push('create room')
-    h.created.push({ settings, job })
-  },
-  leaveRoom: () => {
-    h.events.push('leave room')
-  },
-}))
+vi.mock('../session', async () => {
+  // As the real ones do: asking for a room records the intent, leaving clears the room.
+  const { EMPTY_ROOM, useRoom } = await import('@/store/room')
+  return {
+    startSession: () => {
+      h.events.push('start session')
+    },
+    stopSession: () => {
+      h.events.push('stop session')
+    },
+    createRoom: (settings: unknown, job: { data: RoomExport; includeChat: boolean }) => {
+      h.events.push('create room')
+      h.created.push({ settings, job })
+      useRoom.setState({ ...EMPTY_ROOM, intent: { kind: 'create', settings: {} } })
+    },
+    leaveRoom: () => {
+      h.events.push('leave room')
+      useRoom.setState({ ...EMPTY_ROOM })
+    },
+  }
+})
 
 const TAB: TabMeta = {
   id: '01HZX0000000000000000000AA',
@@ -164,13 +175,13 @@ describe('soloSession and the one-tab lock', () => {
   it('reads nothing when another tab has the workspace', async () => {
     h.lock = 'busy'
     expect(await enterSolo()).toBe('busy')
-    expect(h.events).toEqual(['acquire'])
+    expect(h.events).toEqual(['stop session', 'acquire'])
     expect(useWorkspace.getState().mode).toBe('room')
   })
 
   it('reads the workspace only once the lock is held', async () => {
     expect(await enterSolo()).toBe('ok')
-    expect(h.events).toEqual(['acquire', 'open meta', 'read meta', 'read docs'])
+    expect(h.events).toEqual(['stop session', 'acquire', 'open meta', 'read meta', 'read docs'])
     expect(useWorkspace.getState().mode).toBe('solo')
   })
 
@@ -324,12 +335,23 @@ describe('entering solo', () => {
   it('leaves a room that is still joined, so its tabs cannot reach the solo list', async () => {
     useRoom.setState({ info: ROOM_INFO })
     await enterSolo()
-    expect(h.events[0]).toBe('leave room')
+    expect(h.events.slice(0, 2)).toEqual(['leave room', 'stop session'])
   })
 
   it('contacts no server when no room is joined', async () => {
     await enterSolo()
     expect(h.events).not.toContain('leave room')
+  })
+
+  it('stops the server session (socket, presence, heartbeat) before anything else', async () => {
+    await enterSolo()
+    expect(h.events[0]).toBe('stop session')
+    // Also when another tab has the workspace: that page is solo too.
+    leaveSolo()
+    h.events.length = 0
+    h.lock = 'busy'
+    await enterSolo()
+    expect(h.events).toEqual(['stop session', 'acquire'])
   })
 })
 
@@ -381,6 +403,20 @@ describe('a room joined while solo is open', () => {
     expect(h.events).toEqual([])
   })
 
+  it('ends solo for a room asked for after another one was left in the store', async () => {
+    await soloWithSavedTab()
+    // A room nobody asked for any more: solo stays, and its info stays in the store.
+    useRoom.setState({ info: ROOM_INFO })
+    expect(useWorkspace.getState().mode).toBe('solo')
+    // Then an invite accepted here is joined: that room is ours, and solo ends.
+    h.pendingJoin = true
+    useRoom.setState({
+      intent: { kind: 'join', code: 'Z9Z9Z9' },
+      info: { ...ROOM_INFO, code: 'Z9Z9Z9' },
+    })
+    expect(useWorkspace.getState().mode).toBe('room')
+  })
+
   it('stops watching once solo is left', async () => {
     await soloWithSavedTab()
     leaveSolo()
@@ -397,12 +433,15 @@ describe('a share in progress when solo is left', () => {
     useTabs.setState({ tabs: [TAB], activeId: TAB.id })
     useConnection.setState({ status: 'connected' })
     const onJoined = vi.fn()
+    h.events.length = 0
 
     const sharing = shareSoloAsRoom(onJoined)
     await vi.waitFor(() => expect(h.created).toHaveLength(1))
     // Back to home (the solo page unmounts) before the server answers.
     leaveSolo()
     expect(await sharing).toEqual({ ok: false, message: null })
+    // The page solo was left for (home, a room) uses the session: it keeps running.
+    expect(h.events).not.toContain('stop session')
 
     // The answer still arrives, even into a new solo session: nobody is sent to that room.
     await enterSolo()
@@ -539,7 +578,7 @@ describe('share as room', () => {
       ok: false,
       message: "Can't reach the server. Try again when you're online.",
     })
-    expect(h.events.filter((e) => e !== 'save')).toEqual(['start session'])
+    expect(h.events.filter((e) => e !== 'save')).toEqual(['start session', 'stop session'])
     expect(useWorkspace.getState().mode).toBe('solo')
     expect(useTabs.getState().tabs).toEqual([TAB])
   })
@@ -554,6 +593,18 @@ describe('share as room', () => {
     expect(h.created).toHaveLength(0)
     useConnection.setState({ status: 'connected' })
     await vi.advanceTimersByTimeAsync(0)
+    expect(h.created).toHaveLength(1)
+  })
+
+  it('asks for the room only after the connection has handled its welcome', async () => {
+    await enterSolo()
+    useTabs.setState({ tabs: [TAB], activeId: TAB.id })
+    void shareSoloAsRoom(vi.fn())
+    // The status turns `connected` before the welcome is handled, and the welcome handler runs
+    // any room intent already set: asking now would ask twice.
+    useConnection.setState({ status: 'connected' })
+    expect(h.created).toHaveLength(0)
+    await Promise.resolve()
     expect(h.created).toHaveLength(1)
   })
 
@@ -575,9 +626,81 @@ describe('share as room', () => {
 
     const sharing = shareSoloAsRoom(vi.fn())
     await vi.waitFor(() => expect(h.created).toHaveLength(1))
+    h.events.length = 0
     useRoom.setState({ ...EMPTY_ROOM, error: { code: 'server_full', message: 'Server is full.' } })
     expect(await sharing).toEqual({ ok: false, message: 'Server is full.' })
     expect(useWorkspace.getState().mode).toBe('solo')
     expect(useTabs.getState().tabs).toEqual([TAB])
+    // Back to solo without the server: no room to leave, the session stops again.
+    expect(h.events).toEqual(['stop session'])
+  })
+
+  /** A share whose room has been asked for (the server has not answered yet). */
+  async function shareAsked(fakeTimers = false): Promise<{
+    sharing: Promise<ShareResult>
+    onJoined: ReturnType<typeof vi.fn>
+  }> {
+    await enterSolo()
+    useTabs.setState({ tabs: [TAB], activeId: TAB.id })
+    useConnection.setState({ status: 'connected' })
+    const onJoined = vi.fn()
+    if (fakeTimers) vi.useFakeTimers()
+    const sharing = shareSoloAsRoom(onJoined)
+    await vi.waitFor(() => expect(h.created).toHaveLength(1))
+    h.events.length = 0
+    return { sharing, onJoined }
+  }
+
+  it('can be cancelled once the room is asked for: the room is left, nothing changes', async () => {
+    const { sharing, onJoined } = await shareAsked()
+    cancelSoloShare()
+    expect(await sharing).toEqual({ ok: false, message: null })
+    expect(h.events).toEqual(['leave room', 'stop session'])
+    expect(useWorkspace.getState().mode).toBe('solo')
+    expect(useTabs.getState().tabs).toEqual([TAB])
+
+    // A late answer goes nowhere.
+    useRoom.setState({ info: ROOM_INFO })
+    expect(onJoined).not.toHaveBeenCalled()
+    expect(useWorkspace.getState().mode).toBe('solo')
+  })
+
+  it('can be cancelled while it waits for the server: no room is asked for', async () => {
+    await enterSolo()
+    useTabs.setState({ tabs: [TAB], activeId: TAB.id })
+    h.events.length = 0
+    const sharing = shareSoloAsRoom(vi.fn())
+    cancelSoloShare()
+    expect(await sharing).toEqual({ ok: false, message: null })
+    useConnection.setState({ status: 'connected' })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(h.created).toHaveLength(0)
+    expect(h.events).toEqual(['start session', 'stop session'])
+    expect(useWorkspace.getState().mode).toBe('solo')
+  })
+
+  it('gives up when the room does not come within 20 s, and says so', async () => {
+    const { sharing, onJoined } = await shareAsked(true)
+    await vi.advanceTimersByTimeAsync(19_000)
+    expect(h.events).toEqual([])
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(await sharing).toEqual({
+      ok: false,
+      message: "The server didn't create the room in time. Try again.",
+    })
+    expect(h.events).toEqual(['leave room', 'stop session'])
+    useRoom.setState({ info: ROOM_INFO })
+    expect(onJoined).not.toHaveBeenCalled()
+    expect(useWorkspace.getState().mode).toBe('solo')
+    expect(useTabs.getState().tabs).toEqual([TAB])
+  })
+
+  it('a room that comes in time ends the wait (no later timeout, no stop)', async () => {
+    const { sharing } = await shareAsked(true)
+    useRoom.setState({ info: ROOM_INFO })
+    expect(await sharing).toEqual({ ok: true, code: ROOM_INFO.code })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(h.events).not.toContain('stop session')
+    expect(h.events).not.toContain('leave room')
   })
 })

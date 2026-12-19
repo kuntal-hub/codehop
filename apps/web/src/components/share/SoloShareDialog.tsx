@@ -6,7 +6,7 @@ import { NameField } from '@/components/NameField'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { ensureName } from '@/lib/session'
-import { shareSoloAsRoom } from '@/lib/solo/soloSession'
+import { cancelSoloShare, shareSoloAsRoom } from '@/lib/solo/soloSession'
 import { usePrefs } from '@/store/prefs'
 import { useTabs } from '@/store/tabs'
 
@@ -22,9 +22,10 @@ export function SoloShareDialog({
   return (
     <Dialog
       open={open}
-      // Once the room is on its way, wait for it here.
+      // Closing while the room is on its way cancels the share: nothing changes.
       onOpenChange={(next) => {
-        if (!busy) onOpenChange(next)
+        if (!next && busy) cancelSoloShare()
+        onOpenChange(next)
       }}
       title="Share as room"
       description="A new room gets a copy of your tabs. Your solo workspace stays as it is."
@@ -99,6 +100,11 @@ function ShareForm({
         />
         {busy ? 'Creating the room…' : 'Create room'}
       </Button>
+      {busy && (
+        <Button size="touch" variant="secondary" onClick={cancelSoloShare}>
+          Cancel
+        </Button>
+      )}
     </div>
   )
 }
