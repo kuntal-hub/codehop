@@ -7,6 +7,7 @@ import { canCreateTab, pickAndOpenFiles, setTabLocked, startNewFile } from '@/li
 import { useTouchDevice } from '@/lib/useMediaQuery'
 import { usePrefs } from '@/store/prefs'
 import { useTabs } from '@/store/tabs'
+import { FileDropZone } from './FileDropZone'
 import { TabStrip } from './TabStrip'
 import { useTabContext } from './useTabContext'
 
@@ -21,10 +22,12 @@ export function EditorArea() {
   const active = tabs.find((t) => t.id === activeId)
 
   return (
-    <section className="bg-editor flex h-full flex-col" aria-label="Editor">
-      <TabStrip />
-      {active ? <EditorPane key={active.id} tab={active} /> : <EmptyEditor />}
-    </section>
+    <FileDropZone>
+      <section className="bg-editor flex h-full flex-col" aria-label="Editor">
+        <TabStrip />
+        {active ? <EditorPane key={active.id} tab={active} /> : <EmptyEditor />}
+      </section>
+    </FileDropZone>
   )
 }
 

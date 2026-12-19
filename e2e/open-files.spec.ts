@@ -1,5 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
-import { createRoom, editorText, newPage, twoPeople, waitForEditor } from './helpers'
+import {
+  createRoom,
+  editorText,
+  newPage,
+  newTab,
+  twoPeople,
+  typeInEditor,
+  waitForEditor,
+} from './helpers'
 
 interface PickedFile {
   name: string
@@ -76,6 +84,52 @@ test('the palette and Ctrl+O open the file picker', async ({ browser }) => {
   await ana.keyboard.press('ControlOrMeta+O')
   await (await fromShortcut).setFiles([text('b.ts', 'let b = 2')])
   await expect(ana.getByTestId('editor-tab-title')).toHaveText(['a.ts', 'b.ts'])
+})
+
+/** Fires a drag event carrying `files` (and an optional folder) on the code editor's text. */
+async function dragFilesOnEditor(
+  page: Page,
+  type: 'dragenter' | 'drop',
+  files: { name: string; bytes: number[] }[],
+): Promise<void> {
+  await page
+    .getByTestId('editor-pane')
+    .locator('.view-lines')
+    .evaluate(
+      (el, { type, files }) => {
+        const data = new DataTransfer()
+        for (const f of files) data.items.add(new File([new Uint8Array(f.bytes)], f.name))
+        el.dispatchEvent(
+          new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }),
+        )
+      },
+      { type, files },
+    )
+}
+
+test('dropping files on the editor opens them as tabs', async ({ browser }) => {
+  const { ana, ben } = await twoPeople(browser)
+  await newTab(ana, 'a.ts')
+  await typeInEditor(ana, 'keep')
+  await expect.poll(() => editorText(ben)).toBe('keep')
+
+  const files = [
+    { name: 'dropped.txt', bytes: [...Buffer.from('drop me')] },
+    { name: 'logo.png', bytes: [0x89, 0, 1] },
+  ]
+  await dragFilesOnEditor(ana, 'dragenter', files)
+  await expect(ana.getByTestId('file-drop-overlay')).toContainText(
+    'Drop files to open them as tabs',
+  )
+  await dragFilesOnEditor(ana, 'drop', files)
+
+  await expect(ben.getByTestId('editor-tab-title')).toHaveText(['a.ts', 'dropped.txt'])
+  await expect(toast(ana)).toContainText('Skipped 1: logo.png (not a text file)')
+  await expect(ana.getByTestId('file-drop-overlay')).toHaveCount(0)
+  // The editor underneath got nothing: a.ts still holds only what was typed.
+  await ana.getByTestId('editor-tab').first().click()
+  await waitForEditor(ana)
+  await expect.poll(() => editorText(ana)).toBe('keep')
 })
 
 test('the empty editor offers Open file', async ({ browser }) => {

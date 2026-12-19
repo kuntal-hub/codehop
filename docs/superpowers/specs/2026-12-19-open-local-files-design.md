@@ -48,6 +48,7 @@ on their machine must copy and paste it. Let them open their files directly.
 ## Behaviour
 
 **Entry points** (all open the browser's multi-file picker):
+
 - Explorer header: an "Open File…" button next to New File.
 - Tab strip: an "Open file" button next to `+`.
 - Empty editor ("No open tabs"): an "Open file" button under "New tab".
@@ -57,6 +58,7 @@ on their machine must copy and paste it. Let them open their files directly.
   folders are skipped with a reason.
 
 **Rules, per file, in the order picked:**
+
 - Larger than 1 MB → skipped ("larger than 1 MB").
 - Not text → skipped ("not a text file"). Text = decodes as UTF-8 (strict) and has no NUL byte.
 - No free tab slot left → skipped ("the room already has 10 tabs").

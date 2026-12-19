@@ -36,10 +36,12 @@
 ### Task 1: Rules for turning local files into tabs
 
 **Files:**
+
 - Create: `apps/web/src/lib/tabs/openFiles.ts`
 - Test: `apps/web/src/lib/tabs/openFiles.test.ts`
 
 **Interfaces:**
+
 - Consumes: `LIMITS`, `tabLanguageFromFileName`, `type TabLanguage`, `type TabMeta` from `@codehop/shared`.
 - Produces:
   - `export interface LocalFileLike { name: string; size: number; folder?: boolean; arrayBuffer(): Promise<ArrayBuffer> }` (a `File` satisfies it).
@@ -85,7 +87,10 @@ describe('fileTitle', () => {
 
 describe('planOpenFiles', () => {
   it('opens text files with language from the extension and numbered duplicate names', async () => {
-    const plan = await planOpenFiles([f('main.py', 'print(1)\r\n'), f('main.py', 'x'), f('notes', '')], [{ title: 'MAIN.py' }])
+    const plan = await planOpenFiles(
+      [f('main.py', 'print(1)\r\n'), f('main.py', 'x'), f('notes', '')],
+      [{ title: 'MAIN.py' }],
+    )
     expect(plan.open).toEqual([
       { title: 'main-2.py', language: 'python', content: 'print(1)\n' },
       { title: 'main-3.py', language: 'python', content: 'x' },
@@ -97,7 +102,13 @@ describe('planOpenFiles', () => {
     const huge = { name: 'big.log', size: LIMITS.maxTabBytes + 1, arrayBuffer: vi.fn() }
     const nine = Array.from({ length: 9 }, (_, i) => ({ title: `t${String(i)}` }))
     const plan = await planOpenFiles(
-      [{ name: 'src', size: 0, folder: true, arrayBuffer: vi.fn() }, huge, f('logo.png', new Uint8Array([0x89, 0, 1])), f('a.ts', 'a'), f('b.ts', 'b')],
+      [
+        { name: 'src', size: 0, folder: true, arrayBuffer: vi.fn() },
+        huge,
+        f('logo.png', new Uint8Array([0x89, 0, 1])),
+        f('a.ts', 'a'),
+        f('b.ts', 'b'),
+      ],
       nine,
     )
     expect(huge.arrayBuffer).not.toHaveBeenCalled()
@@ -119,12 +130,28 @@ describe('openSummary', () => {
   it('counts what opened and lists what was skipped', () => {
     const t = { title: 'a', language: 'plaintext' as const, content: '' }
     expect(openSummary({ open: [t], skipped: [] })).toEqual({ ok: true, message: 'Opened 1 file' })
-    expect(openSummary({ open: [t, t, t], skipped: [{ name: 'big.log', reason: 'too-large' }, { name: 'logo.png', reason: 'not-text' }] })).toEqual({
+    expect(
+      openSummary({
+        open: [t, t, t],
+        skipped: [
+          { name: 'big.log', reason: 'too-large' },
+          { name: 'logo.png', reason: 'not-text' },
+        ],
+      }),
+    ).toEqual({
       ok: true,
       message: 'Opened 3 files',
       description: 'Skipped 2: big.log (larger than 1 MB), logo.png (not a text file)',
     })
-    expect(openSummary({ open: [], skipped: [{ name: 'b.ts', reason: 'no-room' }, { name: 'src', reason: 'folder' }] })).toEqual({
+    expect(
+      openSummary({
+        open: [],
+        skipped: [
+          { name: 'b.ts', reason: 'no-room' },
+          { name: 'src', reason: 'folder' },
+        ],
+      }),
+    ).toEqual({
       ok: false,
       message: 'No files opened',
       description: 'Skipped 2: b.ts (the room already has 10 tabs), src (a folder)',
@@ -157,6 +184,7 @@ Expected: PASS (all tests in the file).
 ### Task 2: Open files through the picker (Explorer, tab strip, empty editor)
 
 **Files:**
+
 - Modify: `apps/web/src/lib/tabs/tabActions.ts`
 - Modify: `apps/web/src/components/shell/ExplorerView.tsx`
 - Modify: `apps/web/src/components/editor/TabStrip.tsx`
@@ -164,6 +192,7 @@ Expected: PASS (all tests in the file).
 - Create: `e2e/open-files.spec.ts`
 
 **Interfaces:**
+
 - Consumes: `planOpenFiles`, `openSummary`, `LocalFileLike` (Task 1).
 - Produces (in `tabActions.ts`):
   - `export async function openLocalFiles(files: readonly LocalFileLike[]): Promise<void>`
@@ -203,12 +232,14 @@ Expected: all pass. Also run `pnpm test:e2e e2e/tabs.spec.ts` (shares `importTab
 ### Task 3: Ctrl/Cmd+O and the palette entry
 
 **Files:**
+
 - Modify: `apps/web/src/lib/shortcuts.ts`, `apps/web/src/lib/shortcuts.test.ts`
 - Modify: `apps/web/src/components/shell/RoomOverlays.tsx`
 - Modify: `apps/web/src/components/palette/CommandPalette.tsx`
 - Modify: `e2e/open-files.spec.ts`
 
 **Interfaces:**
+
 - Consumes: `pickAndOpenFiles` (Task 2).
 - Produces: `Shortcut` gains `{ id: 'openFile' }`; `shortcutLabel('openFile', mac)` → `⌘O` / `Ctrl+O`.
 
@@ -216,10 +247,18 @@ Expected: all pass. Also run `pnpm test:e2e e2e/tabs.spec.ts` (shares `importTab
 
 ```ts
 it('opens files with Ctrl/Cmd+O on any layout', () => {
-  expect(matchShortcut(key({ key: 'o', code: 'KeyO', ctrlKey: true }), false)).toEqual({ id: 'openFile' })
-  expect(matchShortcut(key({ key: 'o', code: 'KeyS', metaKey: true }), true)).toEqual({ id: 'openFile' })
-  expect(matchShortcut(key({ key: 'O', code: 'KeyO', ctrlKey: true, shiftKey: true }), false)).toBeNull()
-  expect(matchShortcut(key({ key: 'o', code: 'KeyO', ctrlKey: true, altKey: true }), false)).toBeNull()
+  expect(matchShortcut(key({ key: 'o', code: 'KeyO', ctrlKey: true }), false)).toEqual({
+    id: 'openFile',
+  })
+  expect(matchShortcut(key({ key: 'o', code: 'KeyS', metaKey: true }), true)).toEqual({
+    id: 'openFile',
+  })
+  expect(
+    matchShortcut(key({ key: 'O', code: 'KeyO', ctrlKey: true, shiftKey: true }), false),
+  ).toBeNull()
+  expect(
+    matchShortcut(key({ key: 'o', code: 'KeyO', ctrlKey: true, altKey: true }), false),
+  ).toBeNull()
   expect(shortcutLabel('openFile', false)).toBe('Ctrl+O')
   expect(shortcutLabel('openFile', true)).toBe('⌘O')
 })
@@ -250,11 +289,13 @@ Expected: PASS.
 ### Task 4: Drop files onto the editor
 
 **Files:**
+
 - Create: `apps/web/src/components/editor/FileDropZone.tsx`
 - Modify: `apps/web/src/components/editor/EditorArea.tsx`
 - Modify: `e2e/open-files.spec.ts`
 
 **Interfaces:**
+
 - Consumes: `openLocalFiles`, `LocalFileLike` (Tasks 1–2).
 - Produces: `export function FileDropZone({ children }: { children: React.ReactNode }): JSX.Element`, wrapping the editor `<section>`'s content.
 
