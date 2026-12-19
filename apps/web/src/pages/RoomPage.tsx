@@ -6,7 +6,7 @@ import { StatusBar } from '@/components/shell/StatusBar'
 import { WakeBanner } from '@/components/WakeBanner'
 import { EXPORT_FORMATS, downloadExport } from '@/lib/export/exportRoom'
 import { Button } from '@/components/ui/button'
-import { clearRoomError, joinRoom, leaveRoom } from '@/lib/session'
+import { clearRoomError, joinRoom, leaveRoom, startSession } from '@/lib/session'
 import { useConnection } from '@/store/connection'
 import { usePrefs } from '@/store/prefs'
 import { useRoom, type RoomErrorCode } from '@/store/room'
@@ -86,6 +86,10 @@ export function RoomPage() {
   const reconnecting = useRoom((s) => s.reconnecting)
   const endedExport = useRoom((s) => s.endedExport)
   const connected = useConnection((s) => s.status === 'connected')
+
+  useEffect(() => {
+    startSession()
+  }, [])
 
   useEffect(() => {
     if (code !== null && hasName && !useRoom.getState().error) joinRoom(code)

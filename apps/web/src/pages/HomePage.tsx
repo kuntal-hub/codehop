@@ -18,7 +18,7 @@ import { WakeBanner } from '@/components/WakeBanner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { installApp, useInstall } from '@/lib/install'
-import { createRoom, ensureName, joinRoom, leaveRoom } from '@/lib/session'
+import { createRoom, ensureName, joinRoom, leaveRoom, startSession } from '@/lib/session'
 import { soloTabCount } from '@/lib/solo/soloSession'
 import { useConnection } from '@/store/connection'
 import { usePrefs } from '@/store/prefs'
@@ -53,6 +53,10 @@ export function HomePage() {
   const connected = useConnection((s) => s.status === 'connected')
   const info = useRoom((s) => s.info)
   const error = useRoom((s) => s.error)
+
+  useEffect(() => {
+    startSession()
+  }, [])
 
   // Coming back to the home screen leaves the current room.
   useEffect(() => {

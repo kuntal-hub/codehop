@@ -157,6 +157,42 @@ test('a room after solo has its room features back', async ({ page }) => {
   await expect(page.getByTestId('status-room-code')).toBeVisible()
 })
 
+test('solo never contacts the server', async ({ page }) => {
+  const backend = process.env.VITE_SERVER_URL ?? 'http://localhost:8787'
+  const requests: string[] = []
+  // The socket URL is `ws://…`; compare on the host, whatever the scheme.
+  const backendHost = new URL(backend).host
+  const isBackend = (url: URL) => url.host === backendHost
+  // A sleeping or down server: every request to it fails, and is counted.
+  await page.route(isBackend, (route) => {
+    requests.push(route.request().url())
+    return route.abort()
+  })
+  // Sockets are not routed by `route`: count them too, and never let them through.
+  await page.routeWebSocket(isBackend, (ws) => {
+    requests.push(ws.url())
+    return ws.close()
+  })
+
+  await page.goto('/solo')
+  await expect(page.getByRole('region', { name: 'Editor' })).toBeVisible()
+  await newTab(page, 'main.py')
+  await typeInEditor(page, 'print(1)')
+  await page.reload()
+  await expect(page.getByTestId('editor-tab-title')).toHaveText('main.py')
+  await waitForEditor(page)
+  await expect.poll(() => editorText(page)).toBe('print(1)')
+
+  expect(requests).toEqual([])
+  await expect(page.getByTestId('wake-banner')).toHaveCount(0)
+  await expect(page.getByText(/Connecting/)).toHaveCount(0)
+
+  // Home starts the session: the backend is contacted from there on.
+  await page.getByTestId('activity-close-solo').click()
+  await expect(page).toHaveURL('/')
+  await expect.poll(() => requests.length).toBeGreaterThan(0)
+})
+
 test('solo wording has no room in it', async ({ page }) => {
   await startSolo(page)
   await page.keyboard.press('Control+Backquote')

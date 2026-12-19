@@ -1,11 +1,11 @@
 import { extractRoomCode, formatRoomCode } from '@codehop/shared'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { Codicon } from '@/components/Codicon'
 import { NameField } from '@/components/NameField'
 import { StatusBar } from '@/components/shell/StatusBar'
 import { Button } from '@/components/ui/button'
-import { ensureName, joinRoom } from '@/lib/session'
+import { ensureName, joinRoom, startSession } from '@/lib/session'
 import { usePrefs } from '@/store/prefs'
 
 /** `/r/:code` — one-screen "Join K7Q-4MX as [name]" confirmation. */
@@ -16,6 +16,10 @@ export function JoinLinkPage() {
   const savedName = usePrefs((s) => s.displayName)
   const [nameDraft, setNameDraft] = useState(savedName ?? '')
   const [nameError, setNameError] = useState(false)
+
+  useEffect(() => {
+    startSession()
+  }, [])
 
   function onJoin() {
     if (code === null) return
