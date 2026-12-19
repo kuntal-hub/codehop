@@ -193,6 +193,103 @@ test('solo never contacts the server', async ({ page }) => {
   await expect.poll(() => requests.length).toBeGreaterThan(0)
 })
 
+/** The notice a browser tab shows while another one holds the solo workspace. */
+function busyNotice(page: Page) {
+  return page.getByRole('heading', { name: 'Solo is open in another tab' })
+}
+
+test('only one tab holds the solo workspace', async ({ page: a, context }) => {
+  await startSolo(a)
+  await newTab(a, 'a.ts')
+
+  const b = await context.newPage()
+  await b.goto('/solo')
+  await expect(busyNotice(b)).toBeVisible()
+  await expect(b.getByRole('region', { name: 'Editor' })).toHaveCount(0)
+
+  await b.getByRole('button', { name: 'Use it here' }).click()
+  await expect(b.getByTestId('editor-tab-title')).toHaveText('a.ts')
+  await expect(busyNotice(a)).toBeVisible()
+  await expect(a.getByRole('region', { name: 'Editor' })).toHaveCount(0)
+  await expect(a.getByRole('link', { name: 'Go to home' })).toBeVisible()
+})
+
+test('a takeover keeps what the other tab did last', async ({ page: a, context }) => {
+  await startSolo(a)
+  await newTab(a, 'a.ts')
+  const b = await context.newPage()
+  await b.goto('/solo')
+  await expect(busyNotice(b)).toBeVisible()
+
+  // A busy machine: storage writes lag behind. Type, add a tab, and be taken over at once.
+  const cdp = await a.context().newCDPSession(a)
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 10 })
+  await typeInEditor(a, 'let x = 1')
+  await a.keyboard.press('Control+Backquote')
+  const input = a.locator('[data-testid=terminal-pane][data-active]').getByTestId('terminal-input')
+  await input.fill('touch b.py')
+  await input.press('Enter')
+  await b.getByRole('button', { name: 'Use it here' }).click()
+
+  await expect(busyNotice(a)).toBeVisible()
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+  await expect(b.getByTestId('editor-tab-title')).toHaveText(['a.ts', 'b.py'])
+  await b.getByTestId('editor-tab-title').first().click()
+  await waitForEditor(b)
+  await expect.poll(() => editorText(b)).toBe('let x = 1')
+
+  // And back: A gets B's edits, and B is told.
+  // The terminal A opened is open here too, and takes the focus once it has loaded.
+  await expect(
+    b.locator('[data-testid=terminal-pane][data-active]').getByTestId('terminal-input'),
+  ).toBeVisible()
+  await typeInEditor(b, ';')
+  await expect.poll(() => editorText(b)).toBe('let x = 1;')
+  await a.getByRole('button', { name: 'Use it here' }).click()
+  await expect(busyNotice(b)).toBeVisible()
+  await expect(a.getByTestId('editor-tab-title')).toHaveText(['a.ts', 'b.py'])
+  await a.getByTestId('editor-tab-title').first().click()
+  await waitForEditor(a)
+  await expect.poll(() => editorText(a)).toBe('let x = 1;')
+})
+
+test('leaving solo frees it for another tab', async ({ page: a, context }) => {
+  await startSolo(a)
+  await newTab(a, 'a.ts')
+  await a.getByTestId('activity-close-solo').click()
+  await expect(a).toHaveURL('/')
+
+  const b = await context.newPage()
+  await b.goto('/solo')
+  await expect(b.getByTestId('editor-tab-title')).toHaveText('a.ts')
+  await expect(busyNotice(b)).toHaveCount(0)
+})
+
+test('a holder that does not let go leaves the other tab on the notice', async ({ context }) => {
+  // A tab that holds the workspace and never answers (frozen, or an older version).
+  const stuck = await context.newPage()
+  await stuck.goto('/')
+  await stuck.evaluate(() => {
+    void navigator.locks.request('codehop-solo', () => new Promise(() => undefined))
+  })
+
+  const b = await context.newPage()
+  await b.goto('/solo')
+  await expect(busyNotice(b)).toBeVisible()
+  const useHere = b.getByRole('button', { name: 'Use it here' })
+  await useHere.click()
+  await expect(useHere).toBeDisabled()
+  // Gives up after 3 s: still the notice, and it can be tried again.
+  await expect(useHere).toBeEnabled({ timeout: 10_000 })
+  await expect(busyNotice(b)).toBeVisible()
+  await expect(b.getByRole('region', { name: 'Editor' })).toHaveCount(0)
+
+  // Once it lets go, the next try gets the workspace.
+  await stuck.close()
+  await useHere.click()
+  await expect(b.getByRole('region', { name: 'Editor' })).toBeVisible()
+})
+
 test('solo wording has no room in it', async ({ page }) => {
   await startSolo(page)
   await page.keyboard.press('Control+Backquote')

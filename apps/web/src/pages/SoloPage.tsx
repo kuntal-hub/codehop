@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { Codicon } from '@/components/Codicon'
 import { Button } from '@/components/ui/button'
+import { requestSoloTakeover } from '@/lib/solo/soloLock'
 import { enterSolo, leaveSolo } from '@/lib/solo/soloSession'
 
 // The same workspace as a room, loaded once the solo tabs are read back.
@@ -9,27 +10,50 @@ const RoomShell = lazy(() =>
   import('@/components/shell/RoomShell').then((m) => ({ default: m.RoomShell })),
 )
 
-type State = { status: 'loading' } | { status: 'ready' } | { status: 'error'; message: string }
+type State =
+  | { status: 'loading' }
+  | { status: 'ready' }
+  | { status: 'busy' }
+  | { status: 'error'; message: string }
 
 /** `/solo`: the editor on its own, with its tabs kept on this device. */
 export function SoloPage() {
   const [state, setState] = useState<State>({ status: 'loading' })
+  // Bumped by "Use it here": opens the workspace again once the other tab has let go.
+  const [attempt, setAttempt] = useState(0)
+  const [takingOver, setTakingOver] = useState(false)
 
   useEffect(() => {
     let live = true
-    enterSolo().then(
-      () => {
-        if (live) setState({ status: 'ready' })
+    enterSolo(() => {
+      // Another browser tab took it over: the workspace is already closed here.
+      if (!live) return
+      live = false
+      setState({ status: 'busy' })
+    }).then(
+      (result) => {
+        if (!live) return
+        setState({ status: result === 'ok' ? 'ready' : 'busy' })
+        setTakingOver(false)
       },
       (error: unknown) => {
-        if (live) setState({ status: 'error', message: String(error) })
+        if (!live) return
+        setState({ status: 'error', message: String(error) })
+        setTakingOver(false)
       },
     )
     return () => {
       live = false
       leaveSolo()
     }
-  }, [])
+  }, [attempt])
+
+  const takeOver = () => {
+    setTakingOver(true)
+    void requestSoloTakeover().then(() => {
+      setAttempt((n) => n + 1)
+    })
+  }
 
   if (state.status === 'ready') {
     return (
@@ -48,6 +72,22 @@ export function SoloPage() {
             <p className="text-fg" data-testid="solo-loading">
               Opening your tabs…
             </p>
+          </>
+        ) : state.status === 'busy' ? (
+          <>
+            <Codicon name="multiple-windows" className="text-muted text-3xl!" />
+            <h1 className="text-fg-strong text-lg" data-testid="solo-busy">
+              Solo is open in another tab
+            </h1>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button size="touch" disabled={takingOver} onClick={takeOver}>
+                {takingOver && <Codicon name="loading" className="codicon-modifier-spin" />}
+                Use it here
+              </Button>
+              <Button asChild size="touch" variant="secondary">
+                <Link to="/">Go to home</Link>
+              </Button>
+            </div>
           </>
         ) : (
           <>
