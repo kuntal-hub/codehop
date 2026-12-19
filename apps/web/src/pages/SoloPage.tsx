@@ -30,6 +30,8 @@ export function SoloPage() {
       if (!live) return
       live = false
       setState({ status: 'busy' })
+      // Taken back while this tab was still opening it: "Use it here" works again.
+      setTakingOver(false)
     }).then(
       (result) => {
         if (!live) return

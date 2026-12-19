@@ -471,6 +471,62 @@ test('leaving solo frees it for another tab', async ({ page: a, context }) => {
   await expect(busyNotice(b)).toHaveCount(0)
 })
 
+test('taken back while it was still opening, a tab can take it over again', async ({
+  page: a,
+  context,
+}) => {
+  await startSolo(a)
+  await newTab(a, 'a.ts')
+  const b = await context.newPage()
+  await b.goto('/solo')
+  await expect(busyNotice(b)).toBeVisible()
+
+  // Hold up reading the tab list (a slow disk): B takes the workspace but stays opening it.
+  await b.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const req = indexedDB.open('codehop-solo')
+        req.onsuccess = () => {
+          const db = req.result
+          const store = db.transaction('meta', 'readwrite').objectStore('meta')
+          const flag = window as unknown as { releaseMeta?: boolean }
+          const spin = () => {
+            if (flag.releaseMeta === true) return
+            store.get('workspace').onsuccess = spin
+          }
+          spin()
+          resolve()
+        }
+      }),
+  )
+  await b.getByRole('button', { name: 'Use it here' }).click()
+  await expect(busyNotice(a)).toBeVisible()
+  // B holds the workspace (its takeover check holds it only for a moment).
+  const held = () =>
+    a.evaluate(async () =>
+      (await navigator.locks.query()).held.some((l) => l.name === 'codehop-solo'),
+    )
+  await expect.poll(held).toBe(true)
+  await a.waitForTimeout(300)
+  expect(await held()).toBe(true)
+  await expect(b.getByRole('region', { name: 'Editor' })).toHaveCount(0)
+
+  // A takes it back while B is still opening it.
+  await a.getByRole('button', { name: 'Use it here' }).click()
+  await b.evaluate(() => {
+    ;(window as unknown as { releaseMeta?: boolean }).releaseMeta = true
+  })
+  await expect(a.getByTestId('editor-tab-title')).toHaveText('a.ts')
+
+  // B shows the notice, and can take it over again.
+  await expect(busyNotice(b)).toBeVisible()
+  const useHere = b.getByRole('button', { name: 'Use it here' })
+  await expect(useHere).toBeEnabled()
+  await useHere.click()
+  await expect(b.getByTestId('editor-tab-title')).toHaveText('a.ts')
+  await expect(busyNotice(a)).toBeVisible()
+})
+
 test('a holder that does not let go leaves the other tab on the notice', async ({ context }) => {
   // A tab that holds the workspace and never answers (frozen, or an older version).
   const stuck = await context.newPage()
@@ -735,34 +791,39 @@ test('solo shows you offline to your people; back home, an invite reaches you an
   await expect(ben.getByTestId('editor-tab-title')).toHaveText(['mine.py'])
 })
 
-test('solo works offline after one visit', async ({ page, context }) => {
-  // One online visit lets the service worker precache the whole app.
-  await page.goto('/')
-  await page.evaluate(() => navigator.serviceWorker.ready)
-  await expect
-    .poll(
-      () =>
-        page.evaluate(async () => {
-          for (const name of await caches.keys()) {
-            if (!name.includes('workbox-precache')) continue
-            const keys = await (await caches.open(name)).keys()
-            if (keys.some((r) => new URL(r.url).pathname === '/index.html')) return true
-          }
-          return false
-        }),
-      { timeout: 60_000 },
-    )
-    .toBe(true)
+test.describe('offline', () => {
+  // The only tests that need the service worker (blocked by default: see playwright.config.ts).
+  test.use({ serviceWorkers: 'allow' })
 
-  await context.setOffline(true)
-  await page.goto('/solo')
-  await expect(emptyEditor(page)).toBeVisible()
-  await newTab(page, 'x.ts')
-  await typeInEditor(page, 'const a = 1')
-  await expect.poll(() => editorText(page)).toBe('const a = 1')
+  test('solo works offline after one visit', async ({ page, context }) => {
+    // One online visit lets the service worker precache the whole app.
+    await page.goto('/')
+    await page.evaluate(() => navigator.serviceWorker.ready)
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async () => {
+            for (const name of await caches.keys()) {
+              if (!name.includes('workbox-precache')) continue
+              const keys = await (await caches.open(name)).keys()
+              if (keys.some((r) => new URL(r.url).pathname === '/index.html')) return true
+            }
+            return false
+          }),
+        { timeout: 60_000 },
+      )
+      .toBe(true)
 
-  await page.reload()
-  await expect(page.getByTestId('editor-tab-title')).toHaveText('x.ts')
-  await waitForEditor(page)
-  await expect.poll(() => editorText(page)).toBe('const a = 1')
+    await context.setOffline(true)
+    await page.goto('/solo')
+    await expect(emptyEditor(page)).toBeVisible()
+    await newTab(page, 'x.ts')
+    await typeInEditor(page, 'const a = 1')
+    await expect.poll(() => editorText(page)).toBe('const a = 1')
+
+    await page.reload()
+    await expect(page.getByTestId('editor-tab-title')).toHaveText('x.ts')
+    await waitForEditor(page)
+    await expect.poll(() => editorText(page)).toBe('const a = 1')
+  })
 })
