@@ -28,9 +28,13 @@ test('start coding opens an empty solo workspace', async ({ page }) => {
 test('solo tabs and their content survive a reload', async ({ page }) => {
   await startSolo(page)
   await newTab(page, 'main.py')
+  // A busy machine (a full E2E run, a slow laptop): storage writes lag behind the typing.
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 10 })
   await typeInEditor(page, 'print(1)')
   // No pause: what was just typed must already be on its way to storage.
   await page.reload()
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
 
   await expect(page.getByTestId('editor-tab-title')).toHaveText('main.py')
   await waitForEditor(page)

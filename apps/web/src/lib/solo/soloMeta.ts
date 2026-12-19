@@ -36,6 +36,8 @@ async function run<T>(
     return await new Promise<T>((resolve, reject) => {
       const tx = db.transaction(STORE, mode)
       const req = op(tx.objectStore(STORE))
+      // One request: commit now rather than after the page hears back (see CommittedPersistence).
+      tx.commit()
       tx.oncomplete = () => resolve(req.result)
       tx.onerror = () => reject(tx.error ?? new Error('Solo database transaction failed'))
       tx.onabort = () => reject(tx.error ?? new Error('Solo database transaction aborted'))

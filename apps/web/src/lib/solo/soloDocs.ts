@@ -1,10 +1,43 @@
 import { TAB_TEXT_FIELD } from '@codehop/shared'
 import { Awareness } from 'y-protocols/awareness'
-import { IndexeddbPersistence } from 'y-indexeddb'
+import { IndexeddbPersistence, PREFERRED_TRIM_SIZE, storeState } from 'y-indexeddb'
 import * as Y from 'yjs'
 import type { TabDoc } from '../collab/collab'
 
 const DB_PREFIX = 'codehop-solo-tab-'
+/** y-indexeddb's object store of document updates. */
+const UPDATES_STORE = 'updates'
+
+/**
+ * y-indexeddb, but every edit's write is committed at once.
+ *
+ * y-indexeddb writes each update in its own transaction and leaves it to auto-commit, which in
+ * Chromium only happens after the page has been told that the write succeeded. Transactions on one
+ * store run one after another, so on a busy page each keystroke's write waits for that round trip
+ * of the one before; a reload right after typing then aborts the writes still waiting, and the last
+ * keystrokes are lost. An explicit `commit()` lets the database finish each write on its own.
+ */
+class CommittedPersistence extends IndexeddbPersistence {
+  constructor(name: string, doc: Y.Doc) {
+    super(name, doc)
+    doc.off('update', this._storeUpdate)
+    this._storeUpdate = (update, origin) => {
+      if (!this.db || origin === this) return
+      const tx = this.db.transaction(UPDATES_STORE, 'readwrite')
+      tx.objectStore(UPDATES_STORE).add(update)
+      tx.commit()
+      // As y-indexeddb does: once many updates pile up, merge them (debounced).
+      if (++this._dbsize >= PREFERRED_TRIM_SIZE) {
+        clearTimeout(this._storeTimeoutId as ReturnType<typeof setTimeout> | undefined)
+        this._storeTimeoutId = setTimeout(() => {
+          void storeState(this, false)
+          this._storeTimeoutId = null
+        }, this._storeTimeout)
+      }
+    }
+    doc.on('update', this._storeUpdate)
+  }
+}
 
 interface Entry {
   readonly tab: TabDoc
@@ -104,7 +137,7 @@ export class SoloDocs {
     if (opening) return opening
 
     const doc = new Y.Doc()
-    const persistence = new IndexeddbPersistence(DB_PREFIX + tabId, doc)
+    const persistence = new CommittedPersistence(DB_PREFIX + tabId, doc)
     const entry: Entry = {
       tab: {
         tabId,
