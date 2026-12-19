@@ -18,7 +18,8 @@ export interface TabDoc {
   readonly instance: number
   readonly doc: Y.Doc
   readonly text: Y.Text
-  readonly provider: HocuspocusProvider
+  /** Absent for local (solo) documents. */
+  readonly provider?: HocuspocusProvider
   readonly awareness: Awareness
   synced: boolean
 }
