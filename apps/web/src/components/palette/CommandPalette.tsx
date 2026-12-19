@@ -7,11 +7,17 @@ import { deleteRoom } from '@/lib/admin'
 import { copyLastMessage } from '@/lib/chat/chatActions'
 import { copyWithToast } from '@/lib/clipboard'
 import { roomLink } from '@/lib/config'
-import { EXPORT_FORMATS, exportRoom } from '@/lib/export/exportRoom'
+import {
+  EXPORT_FORMATS,
+  SOLO_EXPORT_FORMATS,
+  exportRoom,
+  exportSolo,
+} from '@/lib/export/exportRoom'
 import { useCanExport } from '@/lib/export/useCanExport'
 import { installApp, useInstall } from '@/lib/install'
 import { isMacPlatform, shortcutLabel, type Shortcut } from '@/lib/shortcuts'
 import { SOLO_OWNER_ID } from '@/lib/solo/soloMeta'
+import { discardSolo } from '@/lib/solo/soloSession'
 import { tabPermissions } from '@/lib/tabs/permissions'
 import {
   canCreateTab,
@@ -43,7 +49,7 @@ import { setLeaveConfirmOpen, setPaletteOpen, setShareOpen, shell, useUi } from 
 import { useWorkspace } from '@/store/workspace'
 import { ensureTerminal, killAllTerminals, newTerminal } from '@/lib/terminal/sessions'
 
-type Page = 'root' | 'language' | 'rename' | 'close' | 'delete-room'
+type Page = 'root' | 'language' | 'rename' | 'close' | 'delete-room' | 'discard-solo'
 
 const mac = isMacPlatform()
 const SHORTCUT_IDS: readonly string[] = [
@@ -173,6 +179,7 @@ const PLACEHOLDER: Record<Page, string> = {
   rename: 'New name, then Enter',
   close: 'Close this tab?',
   'delete-room': 'End the room for everyone?',
+  'discard-solo': 'Discard the solo workspace?',
 }
 
 function PageContent({
@@ -263,6 +270,24 @@ function PageContent({
           })}
         >
           Close {active.title}
+        </Item>
+        <Item
+          value="cancel"
+          icon="arrow-left"
+          onSelect={() => {
+            go('root')
+          }}
+        >
+          Cancel
+        </Item>
+      </Group>
+    )
+  }
+  if (page === 'discard-solo' && solo) {
+    return (
+      <Group heading="Discard the solo workspace? All solo tabs and their content are deleted from this device.">
+        <Item value="discard solo workspace" icon="trash" onSelect={run(() => void discardSolo())}>
+          Discard solo workspace
         </Item>
         <Item
           value="cancel"
@@ -602,6 +627,33 @@ function PageContent({
               Delete room…
             </Item>
           )}
+        </Group>
+      )}
+
+      {solo && (
+        <Group heading="Solo workspace">
+          {SOLO_EXPORT_FORMATS.map(({ format, label, icon }) => (
+            <Item
+              key={format}
+              value={`Export ${label}`}
+              icon={icon}
+              onSelect={run(() => {
+                exportSolo(format)
+              })}
+            >
+              Export as {label}
+            </Item>
+          ))}
+          <Item
+            value="Discard solo workspace"
+            keywords={['delete', 'clear', 'remove', 'erase']}
+            icon="trash"
+            onSelect={() => {
+              go('discard-solo')
+            }}
+          >
+            Discard solo workspace…
+          </Item>
         </Group>
       )}
 

@@ -9,7 +9,9 @@ import {
   parseRoomExport,
   roomJson,
   roomMarkdown,
+  soloExportFileName,
   tabFileNames,
+  tabsMarkdown,
   type RoomExport,
 } from './exportFormat'
 
@@ -76,6 +78,15 @@ describe('Markdown export', () => {
     expect(md).toContain('## notes\n\n````\nhas ``` inside\n````')
   })
 
+  it('tabsMarkdown lists every tab with its fenced content', () => {
+    const md = tabsMarkdown(sample.tabs, new Date(2026, 11, 19, 14, 5).getTime())
+    expect(md).toContain('# Codehop solo workspace')
+    expect(md).toContain('Exported 2026-12-19 14:05')
+    expect(md).toContain('## main.ts\n\n```typescript\nconst a = 1\n```')
+    expect(md).toContain('## notes\n\n````\nhas ``` inside\n````')
+    expect(md).not.toContain('Chat')
+  })
+
   it('says when there was no chat', () => {
     expect(chatMarkdown({ ...sample, messages: [] })).toBe('_No messages._\n')
   })
@@ -122,6 +133,12 @@ describe('export helpers', () => {
   it('names files after the room and the local date', () => {
     const name = exportFileName('K7Q4MX', 'md', new Date(2026, 11, 14, 9).getTime())
     expect(name).toBe('codehop-K7Q4MX-2026-12-14.md')
+  })
+
+  it('soloExportFileName uses the local date', () => {
+    const now = new Date(2026, 11, 19, 9).getTime()
+    expect(soloExportFileName('zip', now)).toBe('codehop-solo-2026-12-19.zip')
+    expect(soloExportFileName('md', now)).toBe('codehop-solo-2026-12-19.md')
   })
 
   it('numbers clashing tab file names and keeps chat.md free', () => {

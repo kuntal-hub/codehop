@@ -127,6 +127,11 @@ export function exportFileName(roomCode: string, ext: string, now: number): stri
   return `codehop-${roomCode}-${localDate(now)}.${ext}`
 }
 
+/** `codehop-solo-2026-12-19.zip` */
+export function soloExportFileName(ext: string, now: number): string {
+  return `codehop-solo-${localDate(now)}.${ext}`
+}
+
 /** One file name per tab, numbered when two would clash (`main.ts`, `main-2.ts`). */
 export function tabFileNames(tabs: { title: string; language: TabLanguage }[]): string[] {
   const taken = new Set<string>(['chat.md'])
@@ -159,6 +164,11 @@ function fenced(content: string, language: TabLanguage): string {
   const hint = language === 'plaintext' ? '' : language
   const body = content.endsWith('\n') ? content : `${content}\n`
   return `${fence}${hint}\n${body}${fence}`
+}
+
+/** A section per tab (a blank line, `## title`, a blank line, the fenced content). */
+function tabSections(tabs: RoomExport['tabs']): string[] {
+  return tabs.flatMap((tab) => ['', `## ${tab.title}`, '', fenced(tab.content, tab.language)])
 }
 
 export interface MarkdownOptions {
@@ -203,9 +213,14 @@ export function roomMarkdown(data: RoomExport, opts: MarkdownOptions = {}): stri
     '',
     chatMarkdown(data, opts).trimEnd(),
   ]
-  for (const tab of data.tabs) {
-    lines.push('', `## ${tab.title}`, '', fenced(tab.content, tab.language))
-  }
+  lines.push(...tabSections(data.tabs))
+  return `${lines.join('\n')}\n`
+}
+
+/** The solo workspace's tabs as one Markdown document (no room, people or chat). */
+export function tabsMarkdown(tabs: RoomExport['tabs'], exportedAt: number): string {
+  const lines = ['# Codehop solo workspace', '', `Exported ${localDateTime(exportedAt)}`]
+  lines.push(...tabSections(tabs))
   return `${lines.join('\n')}\n`
 }
 

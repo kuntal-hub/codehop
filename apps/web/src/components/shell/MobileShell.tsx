@@ -3,7 +3,13 @@ import { useNavigate } from 'react-router'
 import { ChatPanel } from '@/components/chat/ChatPanel'
 import { Codicon } from '@/components/Codicon'
 import { EditorArea } from '@/components/editor/EditorArea'
-import { EXPORT_FORMATS, EXPORT_POLICY_NOTE, exportRoom } from '@/lib/export/exportRoom'
+import {
+  EXPORT_FORMATS,
+  EXPORT_POLICY_NOTE,
+  SOLO_EXPORT_FORMATS,
+  exportRoom,
+  exportSolo,
+} from '@/lib/export/exportRoom'
 import { useCanExport } from '@/lib/export/useCanExport'
 import { installApp, useInstall } from '@/lib/install'
 import { cn } from '@/lib/utils'
@@ -162,18 +168,30 @@ function MoreView() {
         )}
         {exportAllowed && (
           <>
-            {EXPORT_FORMATS.map(({ format, label, icon }) => (
-              <MoreRow
-                key={format}
-                icon={icon}
-                onClick={() => {
-                  exportRoom(format)
-                }}
-              >
-                Export: {label}
-              </MoreRow>
-            ))}
-            <p className="text-muted px-5 pb-2 text-xs">{EXPORT_POLICY_NOTE}</p>
+            {solo
+              ? SOLO_EXPORT_FORMATS.map(({ format, label, icon }) => (
+                  <MoreRow
+                    key={format}
+                    icon={icon}
+                    onClick={() => {
+                      exportSolo(format)
+                    }}
+                  >
+                    Export: {label}
+                  </MoreRow>
+                ))
+              : EXPORT_FORMATS.map(({ format, label, icon }) => (
+                  <MoreRow
+                    key={format}
+                    icon={icon}
+                    onClick={() => {
+                      exportRoom(format)
+                    }}
+                  >
+                    Export: {label}
+                  </MoreRow>
+                ))}
+            {!solo && <p className="text-muted px-5 pb-2 text-xs">{EXPORT_POLICY_NOTE}</p>}
           </>
         )}
         <MoreRow

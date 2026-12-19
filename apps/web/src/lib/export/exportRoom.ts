@@ -5,6 +5,8 @@ import {
   exportableSettings,
   roomJson,
   roomMarkdown,
+  soloExportFileName,
+  tabsMarkdown,
   type RoomExport,
 } from '@codehop/shared'
 import { toast } from 'sonner'
@@ -12,7 +14,7 @@ import { useChat } from '@/store/chat'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
 import { tabText } from '../tabs/tabActions'
-import { buildZip } from './zip'
+import { buildTabsZip, buildZip } from './zip'
 
 /*
  * Export (§10): built in the browser from what it already holds, so the server does no work.
@@ -103,6 +105,36 @@ export async function downloadExport(format: ExportFormat, data: RoomExport): Pr
   } catch {
     toast.error('Export failed. Try again.')
   }
+}
+
+export type SoloExportFormat = Exclude<ExportFormat, 'json'>
+
+/** What solo offers: the tabs only (there is no room to import them back into). */
+export const SOLO_EXPORT_FORMATS: { format: SoloExportFormat; label: string; icon: string }[] = [
+  { format: 'markdown', label: 'Markdown (.md)', icon: 'markdown' },
+  { format: 'zip', label: 'Tabs as files (.zip)', icon: 'file-zip' },
+]
+
+/** Downloads the solo workspace's tabs (as files in a zip, or one Markdown document). */
+export function exportSolo(format: SoloExportFormat): void {
+  const now = Date.now()
+  const tabs = useTabs.getState().tabs.map((t) => ({
+    title: t.title,
+    language: t.language,
+    content: tabText(t.id),
+  }))
+  void (async () => {
+    try {
+      if (format === 'markdown') {
+        save(soloExportFileName('md', now), tabsMarkdown(tabs, now), 'text/markdown;charset=utf-8')
+      } else {
+        const zip = await buildTabsZip(tabs)
+        save(soloExportFileName('zip', now), zip as Uint8Array<ArrayBuffer>, 'application/zip')
+      }
+    } catch {
+      toast.error('Export failed. Try again.')
+    }
+  })()
 }
 
 /** Export of the room we are in (checks the policy). */

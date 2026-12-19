@@ -1,12 +1,20 @@
 import { DropdownMenu, Tooltip as TooltipPrimitive } from 'radix-ui'
 import { Codicon } from '@/components/Codicon'
 import { MenuItem, MenuLabel } from '@/components/ui/menu'
-import { EXPORT_FORMATS, EXPORT_POLICY_NOTE, exportRoom } from '@/lib/export/exportRoom'
+import {
+  EXPORT_FORMATS,
+  EXPORT_POLICY_NOTE,
+  SOLO_EXPORT_FORMATS,
+  exportRoom,
+  exportSolo,
+} from '@/lib/export/exportRoom'
 import { useCanExport } from '@/lib/export/useCanExport'
+import { useWorkspace } from '@/store/workspace'
 
 /** Activity bar Export button and menu (§10). Hidden when the export policy excludes this user. */
 export function ExportMenu() {
   const allowed = useCanExport()
+  const solo = useWorkspace((s) => s.mode === 'solo')
   if (!allowed) return null
   return (
     <DropdownMenu.Root>
@@ -30,7 +38,7 @@ export function ExportMenu() {
             className="bg-widget text-fg border-widget-border z-50 max-w-xs rounded-[3px] border px-2 py-1 text-xs shadow-md"
           >
             Export
-            <span className="text-muted block">{EXPORT_POLICY_NOTE}</span>
+            {!solo && <span className="text-muted block">{EXPORT_POLICY_NOTE}</span>}
           </TooltipPrimitive.Content>
         </TooltipPrimitive.Portal>
       </TooltipPrimitive.Root>
@@ -43,18 +51,37 @@ export function ExportMenu() {
           className="bg-widget text-fg border-widget-border z-50 min-w-56 rounded-[5px] border py-1 text-[13px] shadow-lg"
           data-testid="export-menu"
         >
-          <MenuLabel>Export room</MenuLabel>
-          {EXPORT_FORMATS.map(({ format, label, icon }) => (
-            <MenuItem
-              key={format}
-              icon={icon}
-              onSelect={() => {
-                exportRoom(format)
-              }}
-            >
-              {label}
-            </MenuItem>
-          ))}
+          {solo ? (
+            <>
+              <MenuLabel>Export workspace</MenuLabel>
+              {SOLO_EXPORT_FORMATS.map(({ format, label, icon }) => (
+                <MenuItem
+                  key={format}
+                  icon={icon}
+                  onSelect={() => {
+                    exportSolo(format)
+                  }}
+                >
+                  {label}
+                </MenuItem>
+              ))}
+            </>
+          ) : (
+            <>
+              <MenuLabel>Export room</MenuLabel>
+              {EXPORT_FORMATS.map(({ format, label, icon }) => (
+                <MenuItem
+                  key={format}
+                  icon={icon}
+                  onSelect={() => {
+                    exportRoom(format)
+                  }}
+                >
+                  {label}
+                </MenuItem>
+              ))}
+            </>
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

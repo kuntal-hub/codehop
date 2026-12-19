@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import {
   editorText,
@@ -191,6 +192,105 @@ test('solo never contacts the server', async ({ page }) => {
   await page.getByTestId('activity-close-solo').click()
   await expect(page).toHaveURL('/')
   await expect.poll(() => requests.length).toBeGreaterThan(0)
+})
+
+/** Clicks a solo Export menu entry and returns the downloaded file's name and bytes. */
+async function exportSoloAs(page: Page, label: RegExp): Promise<{ name: string; data: Buffer }> {
+  await page.getByTestId('activity-export').click()
+  const downloading = page.waitForEvent('download')
+  await page.getByTestId('export-menu').getByRole('menuitem', { name: label }).click()
+  const download = await downloading
+  return { name: download.suggestedFilename(), data: await readFile(await download.path()) }
+}
+
+test('solo export downloads the files', async ({ page }) => {
+  await startSolo(page)
+  await newTab(page, 'a.ts')
+  await typeInEditor(page, 'const a = 1')
+  await newTab(page, 'b.py')
+  await typeInEditor(page, 'print(2)')
+
+  await page.getByTestId('activity-export').click()
+  const menu = page.getByTestId('export-menu')
+  await expect(menu.getByRole('menuitem', { name: /Markdown/ })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: /zip/ })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: /JSON/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  const zip = await exportSoloAs(page, /zip/)
+  expect(zip.name).toMatch(/^codehop-solo-\d{4}-\d{2}-\d{2}\.zip$/)
+  // Tab files only: file names are stored as they are, and there is no chat.
+  expect(zip.data.subarray(0, 2).toString()).toBe('PK')
+  expect(zip.data.includes('a.ts')).toBe(true)
+  expect(zip.data.includes('b.py')).toBe(true)
+  expect(zip.data.includes('chat.md')).toBe(false)
+
+  const md = await exportSoloAs(page, /Markdown/)
+  expect(md.name).toMatch(/^codehop-solo-\d{4}-\d{2}-\d{2}\.md$/)
+  const text = md.data.toString('utf8')
+  expect(text).toContain('# Codehop solo workspace')
+  expect(text).toContain('## a.ts')
+  expect(text).toContain('const a = 1')
+  expect(text).toContain('## b.py')
+  expect(text).toContain('print(2)')
+  expect(text).not.toContain('## Chat')
+})
+
+test('discard empties the solo workspace', async ({ page }) => {
+  await startSolo(page)
+  await newTab(page, 'main.py')
+  await typeInEditor(page, 'print(1)')
+  await expect.poll(() => editorText(page)).toBe('print(1)')
+
+  await page.getByTestId('activity-settings').click()
+  await page.getByTestId('discard-solo').click()
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog).toContainText('Discard the solo workspace?')
+  await expect(dialog).toContainText(
+    "All solo tabs and their content are deleted from this device. This can't be undone.",
+  )
+  await dialog.getByRole('button', { name: 'Discard' }).click()
+
+  await expect(page.getByTestId('editor-tab')).toHaveCount(0)
+  await expect(emptyEditor(page)).toBeVisible()
+  // The tab's stored document is gone too, not only its place in the list.
+  await expect
+    .poll(async () =>
+      page.evaluate(async () =>
+        (await indexedDB.databases()).filter((d) => d.name?.startsWith('codehop-solo-tab-')),
+      ),
+    )
+    .toEqual([])
+  // Still solo, and a new tab works.
+  await expect(page).toHaveURL('/solo')
+  await newTab(page, 'again.py')
+  await expect(page.getByTestId('editor-tab-title')).toHaveText('again.py')
+  await expect.poll(() => editorText(page)).toBe('')
+
+  // Nothing comes back: not the tab list, not the old content.
+  await page.getByRole('button', { name: 'Close again.py' }).click()
+  await page.getByRole('button', { name: 'Close tab' }).click()
+  await page.reload()
+  await expect(emptyEditor(page)).toBeVisible()
+  await expect(page.getByTestId('editor-tab')).toHaveCount(0)
+
+  await page.goto('/')
+  await expect(page.getByTestId('start-solo')).toHaveText('Start coding')
+})
+
+test('discard from the palette empties the workspace', async ({ page }) => {
+  await startSolo(page)
+  await newTab(page, 'main.py')
+  await typeInEditor(page, 'print(1)')
+
+  await page.keyboard.press('F1')
+  await page.getByTestId('palette-input').fill('discard')
+  await page.getByRole('option', { name: /Discard solo workspace/ }).click()
+  await page.getByRole('option', { name: 'Discard solo workspace', exact: true }).click()
+
+  await expect(emptyEditor(page)).toBeVisible()
+  await page.reload()
+  await expect(emptyEditor(page)).toBeVisible()
 })
 
 /** The notice a browser tab shows while another one holds the solo workspace. */

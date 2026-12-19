@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { deleteRoom, updateSettings } from '@/lib/admin'
+import { discardSolo } from '@/lib/solo/soloSession'
 import { useTouchDevice } from '@/lib/useMediaQuery'
 import {
   deviceDefaults,
@@ -349,6 +350,36 @@ function RoomSettingsSection({ settings, isHost }: { settings: RoomSettings; isH
   )
 }
 
+/** Solo's only destructive action: deleting everything kept on this device. */
+function SoloDangerZone() {
+  const [confirm, setConfirm] = useState(false)
+  return (
+    <section>
+      <h3 className="text-fg-strong px-5 pb-1 text-[11px] font-bold uppercase">Danger zone</h3>
+      <div className="px-5 py-1">
+        <Button
+          variant="secondary"
+          className="text-error w-full"
+          data-testid="discard-solo"
+          onClick={() => {
+            setConfirm(true)
+          }}
+        >
+          Discard solo workspace…
+        </Button>
+      </div>
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title="Discard the solo workspace?"
+        description="All solo tabs and their content are deleted from this device. This can't be undone."
+        confirmLabel="Discard"
+        onConfirm={() => void discardSolo()}
+      />
+    </section>
+  )
+}
+
 export function SettingsView() {
   const solo = useWorkspace((s) => s.mode === 'solo')
   const settings = useRoom((s) => s.info?.settings)
@@ -387,6 +418,7 @@ export function SettingsView() {
       </section>
       <EditorSettingsSection />
       {!solo && settings && <RoomSettingsSection settings={settings} isHost={isHost} />}
+      {solo && <SoloDangerZone />}
     </div>
   )
 }

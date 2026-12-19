@@ -4,7 +4,7 @@ import { useWorkspace } from '@/store/workspace'
 import { loadSoloDocs } from '../tabs/tabActions'
 import type { SoloDocs } from './soloDocs'
 import { acquireSoloLock, releaseSoloLock } from './soloLock'
-import { loadSoloMeta, saveSoloMeta, type SoloMeta } from './soloMeta'
+import { clearSoloMeta, loadSoloMeta, saveSoloMeta, type SoloMeta } from './soloMeta'
 
 /** Bumped by every enter and leave: an `enterSolo` that is no longer the latest gives up. */
 let generation = 0
@@ -21,6 +21,16 @@ function queueSave(meta: SoloMeta): void {
     .catch(() => {
       toast.error("The solo tab list couldn't be saved on this device.", { id: 'solo-save' })
     })
+}
+
+/** Saves the tab list whenever it changes, until `stopSaving` is called. */
+function startSaving(): void {
+  stopSaving?.()
+  stopSaving = useTabs.subscribe((s, prev) => {
+    if (s.tabs !== prev.tabs || s.activeId !== prev.activeId) {
+      queueSave({ tabs: s.tabs, activeId: s.activeId })
+    }
+  })
 }
 
 /** Asks the browser not to evict the workspace under storage pressure (silently, once). */
@@ -60,11 +70,7 @@ export async function enterSolo(onLost: () => void = () => undefined): Promise<'
 
     useTabs.setState({ tabs: [...meta.tabs], activeId: meta.activeId, newFileIn: null })
     useWorkspace.setState({ mode: 'solo' })
-    stopSaving = useTabs.subscribe((s, prev) => {
-      if (s.tabs !== prev.tabs || s.activeId !== prev.activeId) {
-        queueSave({ tabs: s.tabs, activeId: s.activeId })
-      }
-    })
+    startSaving()
   } catch (error) {
     // Not open here after all: another tab may have it.
     if (gen === generation) releaseSoloLock()
@@ -87,6 +93,52 @@ export function leaveSolo(): void {
   useTabs.setState({ tabs: [], activeId: null, newFileIn: null })
   useWorkspace.setState({ mode: 'room' })
   releaseSoloLock(saving)
+}
+
+/**
+ * Deletes everything the solo workspace keeps on this device and leaves it open and empty (still
+ * held by this browser tab). Order matters, because nothing may bring the old tabs back:
+ * 1. the tab-list saver stops and its queued saves finish, so none lands after the list is cleared;
+ * 2. the stored tab list is cleared (if that fails nothing has changed and the user is told);
+ * 3. the open documents are destroyed (no editor can write them back), the tab list is emptied
+ *    and saving resumes (a tab made now is a new one);
+ * 4. the stored documents of every tab that was listed or open are deleted.
+ */
+export async function discardSolo(): Promise<void> {
+  const docs = soloDocs
+  if (!docs || stopSaving === null) return
+  const gen = generation
+  stopSaving()
+  stopSaving = null
+  let ids: string[]
+  try {
+    await saving
+    const stored = await loadSoloMeta()
+    // Taken over meanwhile: the workspace is not ours to delete any more.
+    if (gen !== generation) return
+    await clearSoloMeta()
+    if (gen !== generation) return
+    ids = [
+      ...new Set([...stored.tabs.map((t) => t.id), ...useTabs.getState().tabs.map((t) => t.id)]),
+    ]
+  } catch {
+    if (gen === generation) {
+      // Nothing was deleted: carry on as before, and store what changed in the meantime.
+      startSaving()
+      const { tabs, activeId } = useTabs.getState()
+      queueSave({ tabs, activeId })
+      toast.error("The solo workspace couldn't be discarded. Nothing was deleted.")
+    }
+    return
+  }
+  docs.closeAll()
+  useTabs.setState({ tabs: [], activeId: null, newFileIn: null })
+  startSaving()
+  try {
+    await docs.clear(ids)
+  } catch {
+    toast.error("Some solo content couldn't be deleted from this device.")
+  }
 }
 
 /** How many tabs the solo workspace holds (after any save still in progress). */
