@@ -504,7 +504,7 @@ test('taken back while it was still opening, a tab can take it over again', asyn
   // B holds the workspace (its takeover check holds it only for a moment).
   const held = () =>
     a.evaluate(async () =>
-      (await navigator.locks.query()).held.some((l) => l.name === 'codehop-solo'),
+      ((await navigator.locks.query()).held ?? []).some((l) => l.name === 'codehop-solo'),
     )
   await expect.poll(held).toBe(true)
   await a.waitForTimeout(300)
