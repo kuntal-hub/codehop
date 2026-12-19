@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { installApp, useInstall } from '@/lib/install'
 import { createRoom, ensureName, joinRoom, leaveRoom } from '@/lib/session'
+import { soloTabCount } from '@/lib/solo/soloSession'
 import { useConnection } from '@/store/connection'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
@@ -46,6 +47,7 @@ export function HomePage() {
   const [nameError, setNameError] = useState(false)
   const [scanning, setScanning] = useState(false)
   const [importing, setImporting] = useState<RoomExport | null>(null)
+  const [soloTabs, setSoloTabs] = useState(0)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const connected = useConnection((s) => s.status === 'connected')
@@ -55,6 +57,20 @@ export function HomePage() {
   // Coming back to the home screen leaves the current room.
   useEffect(() => {
     if (useRoom.getState().info) leaveRoom()
+  }, [])
+
+  useEffect(() => {
+    let live = true
+    soloTabCount().then(
+      (n) => {
+        if (live) setSoloTabs(n)
+      },
+      // Storage this browser won't open: the button still offers a fresh start.
+      () => undefined,
+    )
+    return () => {
+      live = false
+    }
   }, [])
 
   // After "Create room" succeeds, go to the room.
@@ -300,6 +316,22 @@ export function HomePage() {
               <p className="text-muted mt-auto text-xs">
                 Got a link? Just open it, or paste it in the box above.
               </p>
+            </section>
+
+            {/* Solo: no room, no name, no server needed. */}
+            <section className="bg-sidebar border-border flex flex-col gap-3 rounded-md border p-5 sm:col-span-2 sm:flex-row sm:items-center sm:gap-6">
+              <div className="flex flex-1 flex-col gap-1">
+                <h2 className="section-title">Solo</h2>
+                <p className="text-muted text-xs">
+                  Code on your own, even offline. Your tabs stay on this device.
+                </p>
+              </div>
+              <Button size="touch" data-testid="start-solo" onClick={() => void navigate('/solo')}>
+                <Codicon name="code" />
+                {soloTabs === 0
+                  ? 'Start coding'
+                  : `Continue coding · ${String(soloTabs)} ${soloTabs === 1 ? 'tab' : 'tabs'}`}
+              </Button>
             </section>
           </div>
 

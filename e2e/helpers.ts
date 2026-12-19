@@ -88,6 +88,27 @@ export async function typeInEditor(page: Page, text: string): Promise<void> {
   await page.keyboard.type(text)
 }
 
+export interface PickedFile {
+  name: string
+  mimeType: string
+  buffer: Buffer
+}
+
+/** Clicks `testId` and answers the file picker it opens with `files`. */
+export async function pickFiles(page: Page, testId: string, files: PickedFile[]): Promise<void> {
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByTestId(testId).click()
+  await (await chooser).setFiles(files)
+}
+
+/** Opens the solo workspace from the home page's Start coding button. */
+export async function startSolo(page: Page): Promise<void> {
+  await page.goto('/')
+  await page.getByTestId('start-solo').click()
+  await expect(page).toHaveURL('/solo')
+  await expect(page.getByRole('region', { name: 'Editor' })).toBeVisible()
+}
+
 /** Opens a tab through the + button, which asks for a name first (`Untitled-N` by default). */
 export async function newTab(page: Page, name?: string): Promise<void> {
   const count = await page.getByTestId('editor-tab').count()

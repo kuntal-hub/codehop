@@ -6,6 +6,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { HomePage } from '@/pages/HomePage'
 import { JoinLinkPage } from '@/pages/JoinLinkPage'
 import { RoomPage } from '@/pages/RoomPage'
+import { SoloPage } from '@/pages/SoloPage'
 import { usePrefs } from '@/store/prefs'
 
 export function App() {
@@ -18,6 +19,7 @@ export function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/r/:code" element={<JoinLinkPage />} />
           <Route path="/room/:code" element={<RoomPage />} />
+          <Route path="/solo" element={<SoloPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

@@ -4,16 +4,12 @@ import {
   editorText,
   newPage,
   newTab,
+  pickFiles,
   twoPeople,
   typeInEditor,
   waitForEditor,
+  type PickedFile,
 } from './helpers'
-
-interface PickedFile {
-  name: string
-  mimeType: string
-  buffer: Buffer
-}
 
 const text = (name: string, content: string): PickedFile => ({
   name,
@@ -24,13 +20,6 @@ const text = (name: string, content: string): PickedFile => ({
 /** The toast area (sonner's notifications region). */
 function toast(page: Page) {
   return page.getByRole('region', { name: /Notifications/ })
-}
-
-/** Clicks `testId` and answers the file picker it opens with `files`. */
-async function pickFiles(page: Page, testId: string, files: PickedFile[]): Promise<void> {
-  const chooser = page.waitForEvent('filechooser')
-  await page.getByTestId(testId).click()
-  await (await chooser).setFiles(files)
 }
 
 test('opens picked files as tabs for everyone, skipping what cannot be opened', async ({

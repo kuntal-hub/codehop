@@ -25,11 +25,14 @@ import {
   useTabs,
   type NewFilePlace,
 } from '@/store/tabs'
+import { isSolo } from '@/store/workspace'
 import { copyWithToast } from '../clipboard'
 import { revealWhenReady } from '../editor/activeEditor'
 import type { CollabManager, RejectReason } from '../collab/collab'
 import { control } from '../connection'
 import { loadRoomSession } from '../identity'
+import type { SoloDocs } from '../solo/soloDocs'
+import { SOLO_OWNER_ID } from '../solo/soloMeta'
 import { openSummary, planOpenFiles, type LocalFileLike } from './openFiles'
 
 const ulid = monotonicFactory()
@@ -53,6 +56,33 @@ function loadCollab(): Promise<CollabManager> {
     return mod.collab
   })
   return collabLoading
+}
+
+/*
+ * The solo workspace's documents (Yjs + IndexedDB) are loaded the same way. `enterSolo` awaits
+ * `loadSoloDocs`, so in solo mode `soloDocs` is always set.
+ */
+let soloDocs: SoloDocs | null = null
+let soloDocsLoading: Promise<SoloDocs> | null = null
+
+export function loadSoloDocs(): Promise<SoloDocs> {
+  soloDocsLoading ??= import('../solo/soloDocs').then(
+    (mod) => {
+      soloDocs = mod.soloDocs
+      return mod.soloDocs
+    },
+    (error: unknown) => {
+      // Let a later visit try again (e.g. once back online).
+      soloDocsLoading = null
+      throw error
+    },
+  )
+  return soloDocsLoading
+}
+
+function loadedSoloDocs(): SoloDocs {
+  if (!soloDocs) throw new Error('The solo workspace is not loaded')
+  return soloDocs
 }
 
 /** Imported tabs too large for `tab:create`: filled through the editor once synced. */
@@ -156,6 +186,69 @@ export function onNameChanged(name: string): void {
 }
 
 // ---------------------------------------------------------------------------
+// Solo: tab actions applied locally at once (no server, no confirmation to wait for)
+// ---------------------------------------------------------------------------
+
+/**
+ * Adds a tab to the solo workspace and creates its stored document. It becomes the active tab when
+ * `activate`, or when no tab is active (as `onTabCreated` does in a room).
+ */
+function addSoloTab(
+  id: string,
+  title: string,
+  language: TabLanguage,
+  content: string,
+  activate: boolean,
+): void {
+  const tab: TabMeta = { id, title, language, ownerId: SOLO_OWNER_ID, createdAt: Date.now() }
+  useTabs.setState((s) => ({
+    tabs: [...s.tabs, tab],
+    activeId: activate || s.activeId === null ? id : s.activeId,
+  }))
+  loadedSoloDocs()
+    .create(id, content)
+    .catch(() => {
+      // Closed meanwhile (the tab, or the workspace): the user no longer has it, nothing is lost.
+      if (!isSolo() || !useTabs.getState().tabs.some((t) => t.id === id)) return
+      dropSoloTab(id)
+      toast.error(`${title} couldn't be saved on this device, so it wasn't opened.`)
+    })
+}
+
+function updateSoloTab(id: string, change: Partial<Pick<TabMeta, 'title' | 'language'>>): void {
+  useTabs.setState((s) => ({ tabs: s.tabs.map((t) => (t.id === id ? { ...t, ...change } : t)) }))
+}
+
+/** The name is checked as a new file's is (there is no server to refuse it). */
+function renameSoloTab(tab: TabMeta, title: string, inferred: TabLanguage | undefined): void {
+  const others = useTabs.getState().tabs.filter((t) => t.id !== tab.id)
+  const error = newFileNameError(title, others)
+  if (error !== null) {
+    toast.error(error)
+    return
+  }
+  updateSoloTab(tab.id, { title, ...(inferred ? { language: inferred } : {}) })
+}
+
+/** Takes a tab out of the list (the next one becomes active, as when a room tab closes). */
+function dropSoloTab(id: string): void {
+  useTabs.setState((s) => ({
+    tabs: s.tabs.filter((t) => t.id !== id),
+    activeId: neighbourAfterClose(s.tabs, id, s.activeId),
+  }))
+}
+
+/** Closes a tab and deletes its stored document. */
+function closeSoloTab(tab: TabMeta): void {
+  dropSoloTab(tab.id)
+  loadedSoloDocs()
+    .remove(tab.id)
+    .catch(() => {
+      toast.error(`${tab.title} was closed, but its content couldn't be deleted from this device.`)
+    })
+}
+
+// ---------------------------------------------------------------------------
 // User actions
 // ---------------------------------------------------------------------------
 
@@ -186,6 +279,10 @@ export function createTab(
   const title = opts.title ?? nextUntitled(tabs)
   const language = opts.language ?? tabLanguageFromFileName(title) ?? 'plaintext'
   const id = ulid()
+  if (isSolo()) {
+    addSoloTab(id, title, language, opts.content ?? '', true)
+    return id
+  }
   const sent = sendWhenConnected(() => {
     pendingCreates.add(id)
     control.send({
@@ -209,8 +306,22 @@ export function importTab(title: string, language: TabLanguage, content: string)
   sendTabCreate(ulid(), safeTitle, language, content)
 }
 
-/** `tab:create` with its content inline up to 100 KB, or filled in once synced (up to 1 MB). */
-function sendTabCreate(id: string, title: string, language: TabLanguage, content: string): void {
+/**
+ * `tab:create` with its content inline up to 100 KB, or filled in once synced (up to 1 MB). With
+ * `activate`, the tab becomes active once created. In solo the tab is added locally at once.
+ */
+function sendTabCreate(
+  id: string,
+  title: string,
+  language: TabLanguage,
+  content: string,
+  activate = false,
+): void {
+  if (isSolo()) {
+    addSoloTab(id, title, language, content, activate)
+    return
+  }
+  if (activate) pendingCreates.add(id)
   const inline = utf8ByteLength(content) <= LIMITS.maxMessageBytes
   if (!inline) pendingFills.set(id, content)
   control.send({
@@ -228,15 +339,13 @@ function sendTabCreate(id: string, title: string, language: TabLanguage, content
  */
 export async function openLocalFiles(files: readonly LocalFileLike[]): Promise<void> {
   if (files.length === 0) return
-  if (useConnection.getState().status !== 'connected') {
+  if (!isSolo() && useConnection.getState().status !== 'connected') {
     toast.error(OFFLINE_MESSAGE)
     return
   }
   const plan = await planOpenFiles(files, useTabs.getState().tabs)
   plan.open.forEach((tab, i) => {
-    const id = ulid()
-    if (i === 0) pendingCreates.add(id)
-    sendTabCreate(id, tab.title, tab.language, tab.content)
+    sendTabCreate(ulid(), tab.title, tab.language, tab.content, i === 0)
   })
   const summary = openSummary(plan)
   const options = summary.description !== undefined ? { description: summary.description } : {}
@@ -250,7 +359,7 @@ export function pickAndOpenFiles(): void {
     toast.error(`A room can have at most ${String(LIMITS.maxTabs)} tabs.`)
     return
   }
-  if (useConnection.getState().status !== 'connected') {
+  if (!isSolo() && useConnection.getState().status !== 'connected') {
     toast.error(OFFLINE_MESSAGE)
     return
   }
@@ -292,6 +401,10 @@ export function renameTab(tab: TabMeta, title: string): void {
   if (trimmed === '' || trimmed === tab.title) return
   // Renaming to `x.py` also switches the language, like VS Code does.
   const inferred = tabLanguageFromFileName(trimmed)
+  if (isSolo()) {
+    renameSoloTab(tab, trimmed, inferred)
+    return
+  }
   sendWhenConnected(() => {
     control.send({
       type: 'tab:update-meta',
@@ -306,6 +419,10 @@ export function renameTab(tab: TabMeta, title: string): void {
 export function setTabLanguage(tab: TabMeta, language: TabLanguage): void {
   if (language === tab.language) return
   const title = retitleForLanguage(tab.title, language, LIMITS.maxTabTitleLength)
+  if (isSolo()) {
+    updateSoloTab(tab.id, { language, title })
+    return
+  }
   sendWhenConnected(() => {
     control.send({
       type: 'tab:update-meta',
@@ -336,30 +453,41 @@ export function cancelNewFile(): void {
 export function createNamedTab(name: string): boolean {
   if (newFileNameError(name, useTabs.getState().tabs) !== null) return false
   const id = createTab({ title: name.trim() })
-  if (id !== null) focusOnCreate.add(id)
+  if (id === null) return true
+  // A solo tab exists at once; a room tab once the server confirms it (onTabCreated).
+  if (isSolo()) revealWhenReady(id, 1)
+  else focusOnCreate.add(id)
   return true
 }
 
 export function closeTab(tab: TabMeta): void {
+  if (isSolo()) {
+    closeSoloTab(tab)
+    return
+  }
   sendWhenConnected(() => {
     control.send({ type: 'tab:close', id: tab.id })
   })
 }
 
+/** Locks exist only in rooms. */
 export function setTabLocked(tab: TabMeta, locked: boolean): void {
+  if (isSolo()) return
   sendWhenConnected(() => {
     control.send({ type: locked ? 'tab:lock' : 'tab:unlock', id: tab.id })
   })
 }
 
 export function setAllMyTabsLocked(locked: boolean): void {
+  if (isSolo()) return
   sendWhenConnected(() => {
     control.send({ type: locked ? 'tab:lock-all' : 'tab:unlock-all' })
   })
 }
 
 export function tabText(tabId: string): string {
-  return collab?.get(tabId)?.text.toString() ?? ''
+  const docs = isSolo() ? soloDocs : collab
+  return docs?.get(tabId)?.text.toString() ?? ''
 }
 
 export function copyTab(tab: TabMeta): void {
