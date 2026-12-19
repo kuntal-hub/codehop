@@ -3,7 +3,7 @@ import { lazy, Suspense } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { Button } from '@/components/ui/button'
 import { useTabDoc } from '@/lib/collab/useTabDoc'
-import { canCreateTab, setTabLocked, startNewFile } from '@/lib/tabs/tabActions'
+import { canCreateTab, pickAndOpenFiles, setTabLocked, startNewFile } from '@/lib/tabs/tabActions'
 import { useTouchDevice } from '@/lib/useMediaQuery'
 import { usePrefs } from '@/store/prefs'
 import { useTabs } from '@/store/tabs'
@@ -41,6 +41,11 @@ function EmptyEditor() {
           }}
         >
           <Codicon name="add" /> New tab
+        </Button>
+      )}
+      {canCreateTab() && (
+        <Button variant="secondary" onClick={pickAndOpenFiles} data-testid="empty-open-file">
+          <Codicon name="folder-opened" /> Open file
         </Button>
       )}
     </div>

@@ -3,7 +3,7 @@ import { Codicon } from '@/components/Codicon'
 import { NewFileInput } from '@/components/editor/NewFileInput'
 import { TabIcon } from '@/components/editor/TabIcon'
 import { Tooltip } from '@/components/ui/tooltip'
-import { setActiveTab, startNewFile } from '@/lib/tabs/tabActions'
+import { pickAndOpenFiles, setActiveTab, startNewFile } from '@/lib/tabs/tabActions'
 import { useOnlinePeople } from '@/lib/useOnlinePeople'
 import { cn } from '@/lib/utils'
 import { useRoom } from '@/store/room'
@@ -61,6 +61,28 @@ function NewFileButton({ naming }: { naming: boolean }) {
   )
 }
 
+/** The explorer's Open File button: opens files from the computer as tabs. */
+function OpenFileButton() {
+  const full = useTabs((s) => s.tabs.length >= LIMITS.maxTabs)
+  return (
+    <Tooltip content={full ? `At most ${String(LIMITS.maxTabs)} tabs` : 'Open File…'}>
+      <button
+        type="button"
+        aria-label="Open file"
+        data-testid="explorer-open-file"
+        disabled={full}
+        onClick={pickAndOpenFiles}
+        className={cn(
+          'text-fg hover:bg-list-hover flex size-5 items-center justify-center rounded-[3px] font-normal normal-case disabled:opacity-40 [@media(pointer:coarse)]:size-11',
+          'opacity-0 group-hover/explorer:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100',
+        )}
+      >
+        <Codicon name="folder-opened" />
+      </button>
+    </Tooltip>
+  )
+}
+
 export function ExplorerView() {
   const members = useRoom((s) => s.members)
   const tabs = useTabs((s) => s.tabs)
@@ -69,7 +91,14 @@ export function ExplorerView() {
   const ownerName = (id: string) => members.find((m) => m.memberId === id)?.name ?? 'someone'
   return (
     <div className="group/explorer flex flex-col">
-      <SectionHeader actions={<NewFileButton naming={naming} />}>
+      <SectionHeader
+        actions={
+          <>
+            <NewFileButton naming={naming} />
+            <OpenFileButton />
+          </>
+        }
+      >
         Tabs ({tabs.length})
       </SectionHeader>
       {tabs.length === 0 && !naming ? (

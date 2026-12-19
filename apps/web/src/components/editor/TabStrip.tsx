@@ -3,7 +3,13 @@ import { useEffect, useRef, useState } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Tooltip } from '@/components/ui/tooltip'
-import { closeTab, renameTab, setActiveTab, startNewFile } from '@/lib/tabs/tabActions'
+import {
+  closeTab,
+  pickAndOpenFiles,
+  renameTab,
+  setActiveTab,
+  startNewFile,
+} from '@/lib/tabs/tabActions'
 import { cn } from '@/lib/utils'
 import { useTabs } from '@/store/tabs'
 import { EditorActions } from './EditorActions'
@@ -66,6 +72,18 @@ export function TabStrip() {
             className="text-tab-fg hover:text-tab-active-fg flex w-9 shrink-0 items-center justify-center disabled:opacity-40"
           >
             <Codicon name="add" />
+          </button>
+        </Tooltip>
+        <Tooltip content={full ? `At most ${String(LIMITS.maxTabs)} tabs` : 'Open File…'}>
+          <button
+            type="button"
+            aria-label="Open file"
+            data-testid="tabstrip-open-file"
+            disabled={full}
+            onClick={pickAndOpenFiles}
+            className="text-tab-fg hover:text-tab-active-fg flex w-9 shrink-0 items-center justify-center disabled:opacity-40"
+          >
+            <Codicon name="folder-opened" />
           </button>
         </Tooltip>
       </div>

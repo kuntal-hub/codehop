@@ -30,6 +30,7 @@ import { revealWhenReady } from '../editor/activeEditor'
 import type { CollabManager, RejectReason } from '../collab/collab'
 import { control } from '../connection'
 import { loadRoomSession } from '../identity'
+import { openSummary, planOpenFiles, type LocalFileLike } from './openFiles'
 
 const ulid = monotonicFactory()
 /** Tabs this browser asked to create: they become active when the server confirms them. */
@@ -158,9 +159,11 @@ export function onNameChanged(name: string): void {
 // User actions
 // ---------------------------------------------------------------------------
 
+const OFFLINE_MESSAGE = "You're offline. Try again once you're reconnected."
+
 function sendWhenConnected(send: () => void): boolean {
   if (useConnection.getState().status !== 'connected') {
-    toast.error("You're offline. Try again once you're reconnected.")
+    toast.error(OFFLINE_MESSAGE)
     return false
   }
   send()
@@ -201,18 +204,69 @@ export function createTab(
  * to 1 MB) is typed into the tab's document once it is synced.
  */
 export function importTab(title: string, language: TabLanguage, content: string): void {
-  const id = ulid()
   const parsed = tabTitleSchema.safeParse(title)
   const safeTitle = parsed.success ? parsed.data : nextUntitled(useTabs.getState().tabs)
+  sendTabCreate(ulid(), safeTitle, language, content)
+}
+
+/** `tab:create` with its content inline up to 100 KB, or filled in once synced (up to 1 MB). */
+function sendTabCreate(id: string, title: string, language: TabLanguage, content: string): void {
   const inline = utf8ByteLength(content) <= LIMITS.maxMessageBytes
   if (!inline) pendingFills.set(id, content)
   control.send({
     type: 'tab:create',
     id,
-    title: safeTitle,
+    title,
     language,
     ...(inline && content !== '' ? { content } : {}),
   })
+}
+
+/**
+ * Opens files from the user's computer as tabs (picked or dropped). Files that can't be opened
+ * are listed in the toast with the reason; the first opened file becomes the active tab.
+ */
+export async function openLocalFiles(files: readonly LocalFileLike[]): Promise<void> {
+  if (files.length === 0) return
+  if (useConnection.getState().status !== 'connected') {
+    toast.error(OFFLINE_MESSAGE)
+    return
+  }
+  const plan = await planOpenFiles(files, useTabs.getState().tabs)
+  plan.open.forEach((tab, i) => {
+    const id = ulid()
+    if (i === 0) pendingCreates.add(id)
+    sendTabCreate(id, tab.title, tab.language, tab.content)
+  })
+  const summary = openSummary(plan)
+  const options = summary.description !== undefined ? { description: summary.description } : {}
+  if (summary.ok) toast.success(summary.message, options)
+  else toast.error(summary.message, options)
+}
+
+/** Opens the browser's file picker (several files at once) and opens the picked files as tabs. */
+export function pickAndOpenFiles(): void {
+  if (!canCreateTab()) {
+    toast.error(`A room can have at most ${String(LIMITS.maxTabs)} tabs.`)
+    return
+  }
+  if (useConnection.getState().status !== 'connected') {
+    toast.error(OFFLINE_MESSAGE)
+    return
+  }
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.multiple = true
+  input.hidden = true
+  input.addEventListener('change', () => {
+    void openLocalFiles([...(input.files ?? [])])
+    input.remove()
+  })
+  input.addEventListener('cancel', () => {
+    input.remove()
+  })
+  document.body.append(input)
+  input.click()
 }
 
 /** "Open as new tab" on a chat message: its first code block, or the whole text. */
