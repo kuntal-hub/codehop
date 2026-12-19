@@ -31,6 +31,28 @@ on the deployed site.
 
 The first E2E run needs the browser: `pnpm exec playwright install chromium`.
 
+## Solo mode and offline
+
+**Start coding** on the home screen opens a solo workspace at `/solo`: the same editor, with no
+room, no chat and no server. It never contacts the backend, so it works while the free Render
+service is asleep, and it works offline.
+
+- **What is stored where:** everything stays in this browser's IndexedDB. The tab list lives in the
+  `codehop-solo` database; each tab's text lives in its own `codehop-solo-tab-<id>` database.
+  Nothing is sent anywhere until you use **Share**, which turns the solo tabs into a new room and
+  leaves the solo workspace as it was.
+- **One tab at a time:** the workspace is open in one browser tab at once; another tab offers to
+  take it over.
+- **Offline:** a service worker precaches the whole app (about 19 MB, mostly Monaco) on the first
+  online visit, so `/solo` then opens with no network. A new version is installed in the
+  background and takes over once all Codehop tabs are closed. Rooms still need the network.
+- **Safari:** it deletes the site data of websites you haven't visited for 7 days, unless the site
+  is added to the Dock or Home Screen (Install app). Export your solo tabs (ZIP or Markdown) if
+  they matter.
+- **Clearing it:** **Discard** (in Settings, or from the command palette) deletes all solo tabs
+  from this device. Clearing the site's data in the browser does the same, and also removes the
+  offline copy of the app.
+
 ## Deploying
 
 You need the code in a GitHub (or GitLab/Bitbucket) repository, and free accounts on Render and on

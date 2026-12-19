@@ -30,7 +30,7 @@ function runningAsApp(): boolean {
   )
 }
 
-/** Listens for the browser's install events and registers the (pass-through) service worker. */
+/** Listens for the browser's install events and registers the service worker that precaches the app. */
 export function initInstall(): void {
   useInstall.setState({ installed: runningAsApp() })
   window.addEventListener('beforeinstallprompt', (e) => {

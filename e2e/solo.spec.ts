@@ -575,3 +575,35 @@ test('an invite accepted in solo opens the room with its tabs, and solo stays as
   await ben.reload()
   await expect(ben.getByTestId('editor-tab-title')).toHaveText(['mine.py'])
 })
+
+test('solo works offline after one visit', async ({ page, context }) => {
+  // One online visit lets the service worker precache the whole app.
+  await page.goto('/')
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          for (const name of await caches.keys()) {
+            if (!name.includes('workbox-precache')) continue
+            const keys = await (await caches.open(name)).keys()
+            if (keys.some((r) => new URL(r.url).pathname === '/index.html')) return true
+          }
+          return false
+        }),
+      { timeout: 60_000 },
+    )
+    .toBe(true)
+
+  await context.setOffline(true)
+  await page.goto('/solo')
+  await expect(emptyEditor(page)).toBeVisible()
+  await newTab(page, 'x.ts')
+  await typeInEditor(page, 'const a = 1')
+  await expect.poll(() => editorText(page)).toBe('const a = 1')
+
+  await page.reload()
+  await expect(page.getByTestId('editor-tab-title')).toHaveText('x.ts')
+  await waitForEditor(page)
+  await expect.poll(() => editorText(page)).toBe('const a = 1')
+})
