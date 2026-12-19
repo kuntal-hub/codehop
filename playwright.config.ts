@@ -13,6 +13,9 @@ export default defineConfig({
     // E2E runs against the production build (vite preview), not the dev server.
     baseURL: 'http://localhost:4173',
     trace: 'retain-on-failure',
+    // The service worker precaches the whole build (~19 MB) in every new context: only the tests
+    // that need it allow it (`test.use({ serviceWorkers: 'allow' })`).
+    serviceWorkers: 'block',
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /qr-scan\.spec\.ts/ },
