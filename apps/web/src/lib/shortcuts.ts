@@ -12,6 +12,7 @@ export type Shortcut =
   | { id: 'toggleTerminal' }
   | { id: 'newTerminal' }
   | { id: 'toggleWordWrap' }
+  | { id: 'openFile' }
 
 export interface KeyLike {
   key: string
@@ -32,6 +33,13 @@ function isLetter(e: KeyLike, letter: string): boolean {
   return e.key.toLowerCase() === letter || e.code === `Key${letter.toUpperCase()}`
 }
 
+/** The letter typed, or, when the layout types no Latin letter there, the letter's key. */
+function isLatinLetterOrPosition(e: KeyLike, letter: string): boolean {
+  const typed = e.key.toLowerCase()
+  if (/^[a-z]$/.test(typed)) return typed === letter
+  return e.code === `Key${letter.toUpperCase()}`
+}
+
 export function matchShortcut(e: KeyLike, mac: boolean): Shortcut | null {
   const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
   const noMod = !e.ctrlKey && !e.metaKey
@@ -46,6 +54,10 @@ export function matchShortcut(e: KeyLike, mac: boolean): Shortcut | null {
 
   // Focus chat: Ctrl/Cmd+K.
   if (mod && !e.shiftKey && !e.altKey && isLetter(e, 'k')) return { id: 'focusChat' }
+
+  // Open files from the computer: Ctrl/Cmd+O (instead of the browser's own Open). The key's
+  // position counts only on non-Latin layouts: on Dvorak that key is R, and Ctrl+R must reload.
+  if (mod && !e.shiftKey && !e.altKey && isLatinLetterOrPosition(e, 'o')) return { id: 'openFile' }
 
   // Terminal: Ctrl+` on every platform, as in VS Code (physical key, so any layout works).
   if (e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'Backquote') {
@@ -82,5 +94,7 @@ export function shortcutLabel(id: Shortcut['id'], mac: boolean): string {
       return mac ? '⌃⇧`' : 'Ctrl+Shift+`'
     case 'toggleWordWrap':
       return `${alt}Z`
+    case 'openFile':
+      return `${mod}O`
   }
 }

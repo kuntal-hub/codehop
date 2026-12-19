@@ -5,7 +5,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { copyLastMessage } from '@/lib/chat/chatActions'
 import { leaveRoom } from '@/lib/session'
 import { isMacPlatform, matchShortcut } from '@/lib/shortcuts'
-import { setActiveTab } from '@/lib/tabs/tabActions'
+import { pickAndOpenFiles, setActiveTab } from '@/lib/tabs/tabActions'
 import { newTerminal } from '@/lib/terminal/sessions'
 import { isTouchDevice } from '@/lib/useMediaQuery'
 import { toggleWordWrap } from '@/store/editorPrefs'
@@ -64,6 +64,10 @@ function useGlobalShortcuts(): void {
           return
         case 'toggleWordWrap':
           toggleWordWrap(isTouchDevice())
+          return
+        case 'openFile':
+          setPaletteOpen(false)
+          pickAndOpenFiles()
           return
       }
     }

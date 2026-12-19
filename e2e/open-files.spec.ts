@@ -57,6 +57,27 @@ test('a file over 100 KB opens with its content', async ({ browser }) => {
   await expect.poll(() => editorText(ben)).toContain('// line 1')
 })
 
+test('the palette and Ctrl+O open the file picker', async ({ browser }) => {
+  const ana = await newPage(browser)
+  await createRoom(ana, 'Ana')
+  // The room's shell (and its shortcuts) is up once the empty editor shows.
+  await expect(ana.getByTestId('empty-open-file')).toBeVisible()
+
+  await ana.keyboard.press('F1')
+  await ana.getByTestId('palette-input').fill('Open file')
+  const fromPalette = ana.waitForEvent('filechooser')
+  await ana.keyboard.press('Enter')
+  await (await fromPalette).setFiles([text('a.ts', 'let a = 1')])
+  await expect(ana.getByTestId('editor-tab-title')).toHaveText('a.ts')
+
+  await waitForEditor(ana)
+  await ana.getByTestId('editor-pane').locator('.view-lines').click()
+  const fromShortcut = ana.waitForEvent('filechooser')
+  await ana.keyboard.press('ControlOrMeta+O')
+  await (await fromShortcut).setFiles([text('b.ts', 'let b = 2')])
+  await expect(ana.getByTestId('editor-tab-title')).toHaveText(['a.ts', 'b.ts'])
+})
+
 test('the empty editor offers Open file', async ({ browser }) => {
   const ana = await newPage(browser)
   await createRoom(ana, 'Ana')

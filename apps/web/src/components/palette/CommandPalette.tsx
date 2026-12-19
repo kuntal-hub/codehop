@@ -16,6 +16,7 @@ import {
   canCreateTab,
   closeTab,
   copyTab,
+  pickAndOpenFiles,
   startNewFile,
   downloadTab,
   renameTab,
@@ -51,6 +52,7 @@ const SHORTCUT_IDS: readonly string[] = [
   'toggleTerminal',
   'newTerminal',
   'toggleWordWrap',
+  'openFile',
 ]
 const isShortcutId = (s: string): s is Shortcut['id'] => SHORTCUT_IDS.includes(s)
 
@@ -299,6 +301,17 @@ function PageContent({
             })}
           >
             New tab
+          </Item>
+        )}
+        {canCreateTab() && (
+          <Item
+            value="Open file…"
+            keywords={['upload', 'import file', 'open file']}
+            icon="folder-opened"
+            shortcut="openFile"
+            onSelect={run(pickAndOpenFiles)}
+          >
+            Open file…
           </Item>
         )}
         {tabs.map((tab: TabMeta, i) => (

@@ -109,6 +109,30 @@ describe('matchShortcut', () => {
     ).toBeNull()
   })
 
+  it('opens files with Ctrl/Cmd+O on any layout', () => {
+    expect(matchShortcut(key({ key: 'o', code: 'KeyO', ctrlKey: true }), false)).toEqual({
+      id: 'openFile',
+    })
+    // Dvorak: the O character sits on another key.
+    expect(matchShortcut(key({ key: 'o', code: 'KeyS', metaKey: true }), true)).toEqual({
+      id: 'openFile',
+    })
+    expect(
+      matchShortcut(key({ key: 'O', code: 'KeyO', ctrlKey: true, shiftKey: true }), false),
+    ).toBeNull()
+    expect(
+      matchShortcut(key({ key: 'o', code: 'KeyO', ctrlKey: true, altKey: true }), false),
+    ).toBeNull()
+    // A non-Latin layout (Russian: щ on the O key) still matches by position…
+    expect(matchShortcut(key({ key: 'щ', code: 'KeyO', ctrlKey: true }), false)).toEqual({
+      id: 'openFile',
+    })
+    // …but a Latin layout's other letter on that key keeps its own meaning (Dvorak Ctrl+R reloads).
+    expect(matchShortcut(key({ key: 'r', code: 'KeyO', ctrlKey: true }), false)).toBeNull()
+    expect(shortcutLabel('openFile', false)).toBe('Ctrl+O')
+    expect(shortcutLabel('openFile', true)).toBe('⌘O')
+  })
+
   it('ignores ordinary typing', () => {
     expect(matchShortcut(key({ key: 'a', code: 'KeyA' }), false)).toBeNull()
     expect(matchShortcut(key({ key: 'Enter', code: 'Enter', ctrlKey: true }), false)).toBeNull()
