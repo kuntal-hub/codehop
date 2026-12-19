@@ -1,13 +1,33 @@
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SoloDocs } from './soloDocs'
 
 const A = '01HZX0000000000000000000AA'
 const B = '01HZX0000000000000000000BB'
 
+const broken = vi.hoisted(() => ({ on: false }))
+
+// While `broken.on` is set, persistences behave as if the database could not be opened: `_db`
+// rejects and 'synced' never fires (what y-indexeddb does in a blocked or unavailable database).
+vi.mock('y-indexeddb', async (importOriginal) => {
+  const real = await importOriginal<typeof import('y-indexeddb')>()
+  class MaybeBroken extends real.IndexeddbPersistence {
+    constructor(name: string, doc: import('yjs').Doc) {
+      super(name, doc)
+      if (broken.on) {
+        this._db = Promise.reject(new Error('database unavailable'))
+        this._db.catch(() => undefined)
+        this.whenSynced = new Promise(() => undefined)
+      }
+    }
+  }
+  return { ...real, IndexeddbPersistence: MaybeBroken }
+})
+
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory()
+  broken.on = false
 })
 
 const textOf = (docs: SoloDocs, id: string): string | undefined => docs.get(id)?.text.toString()
@@ -74,6 +94,41 @@ describe('SoloDocs', () => {
     await a.load([A, B])
     expect(textOf(a, A)).toBe('one')
     a.closeAll()
+  })
+
+  it('load and create reject when the database cannot be opened', async () => {
+    const a = new SoloDocs()
+    broken.on = true
+    await expect(a.load([A])).rejects.toThrow('database unavailable')
+    await expect(a.create(B, 'x')).rejects.toThrow('database unavailable')
+    expect(a.get(A)).toBeUndefined()
+    expect(a.get(B)).toBeUndefined()
+
+    // The failed open is forgotten, so a later attempt can succeed.
+    broken.on = false
+    await a.load([A])
+    expect(textOf(a, A)).toBe('')
+    a.closeAll()
+  })
+
+  it('create rejects when the doc is closed while it is being opened', async () => {
+    const a = new SoloDocs()
+    const pending = a.create(A, 'lost')
+    a.closeAll()
+    await expect(pending).rejects.toThrow(/closed/)
+    expect(a.get(A)).toBeUndefined()
+
+    const other = a.create(B, 'lost too')
+    const otherRejected = expect(other).rejects.toThrow(/closed/)
+    await a.load([A])
+    await otherRejected
+    a.closeAll()
+
+    const b = new SoloDocs()
+    await b.load([A, B])
+    expect(textOf(b, A)).toBe('')
+    expect(textOf(b, B)).toBe('')
+    b.closeAll()
   })
 
   it('notifies subscribers when docs change', async () => {

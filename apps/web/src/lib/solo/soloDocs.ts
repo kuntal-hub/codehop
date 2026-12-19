@@ -14,7 +14,8 @@ interface Entry {
 /** Frees the in-memory doc and closes its database; the stored data stays. */
 function destroyEntry(entry: Entry): void {
   entry.tab.awareness.destroy()
-  void entry.persistence.destroy()
+  // Rejects when the database never opened; there is nothing to close then.
+  entry.persistence.destroy().catch(() => undefined)
   entry.tab.doc.destroy()
 }
 
@@ -44,6 +45,9 @@ export class SoloDocs {
   /** A new tab document holding `content`. */
   async create(tabId: string, content: string): Promise<void> {
     const entry = await this.open(tabId)
+    // Closed while it was being read: the content would go into a doc that is not stored.
+    if (this.entries.get(tabId) !== entry)
+      throw new Error(`Solo tab ${tabId} was closed before it was created`)
     if (content) entry.tab.text.insert(0, content)
     this.changed()
   }
@@ -112,16 +116,28 @@ export class SoloDocs {
       },
       persistence,
     }
-    const promise: Promise<Entry> = persistence.whenSynced.then(() => {
-      if (this.opening.get(tabId) === promise) {
-        this.opening.delete(tabId)
-        this.entries.set(tabId, entry)
-      } else {
-        // Closed (closeAll, load without this id, remove) while it was still being read.
-        destroyEntry(entry)
-      }
-      return entry
+    // y-indexeddb only emits 'synced' on success; a database that cannot be opened rejects _db.
+    const ready = new Promise<void>((resolve, reject) => {
+      void persistence.whenSynced.then(() => resolve())
+      persistence._db.catch(reject)
     })
+    const promise: Promise<Entry> = ready.then(
+      () => {
+        if (this.opening.get(tabId) === promise) {
+          this.opening.delete(tabId)
+          this.entries.set(tabId, entry)
+        } else {
+          // Closed (closeAll, load without this id, remove) while it was still being read.
+          destroyEntry(entry)
+        }
+        return entry
+      },
+      (error: unknown) => {
+        if (this.opening.get(tabId) === promise) this.opening.delete(tabId)
+        destroyEntry(entry)
+        throw error
+      },
+    )
     this.opening.set(tabId, promise)
     return promise
   }
