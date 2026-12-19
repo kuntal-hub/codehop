@@ -229,7 +229,7 @@ importers:
         specifier: ^0.3.6
         version: 0.3.6(@codemirror/state@6.7.6)(@codemirror/view@6.44.3)(yjs@13.6.33)
       y-indexeddb:
-        specifier: ^9.0.12
+        specifier: 9.0.12
         version: 9.0.12(yjs@13.6.33)
       y-monaco:
         specifier: ^0.1.6
