@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import {
+  createRoom,
   editorText,
   joinByLink,
   newPage,
@@ -529,4 +530,48 @@ test('share needs the server', async ({ page, context }) => {
   )
   await expect(page).toHaveURL('/solo')
   await expect(page.getByTestId('editor-tab-title')).toHaveText(['a.ts', 'b.md'])
+})
+
+test('an invite accepted in solo opens the room with its tabs, and solo stays as it was', async ({
+  browser,
+}) => {
+  // Ana and Ben met in a room, so Ana can invite Ben later.
+  const ana = await newPage(browser)
+  const first = await createRoom(ana, 'Ana')
+  const ben = await newPage(browser)
+  await joinByLink(ben, first, 'Ben')
+  await expect(ana.getByTestId('status-members')).toContainText('2/')
+
+  // Ben goes home (the session is running) and on to solo, where he has a tab.
+  await ben.goto('/')
+  await startSolo(ben)
+  await newTab(ben, 'mine.py')
+
+  // Ana opens a new room with a tab, and invites Ben.
+  await ana.goto('/')
+  await expect(
+    ana.getByTestId('person-row').filter({ hasText: 'Ben' }).getByTestId('person-status'),
+  ).toHaveText('Online')
+  await ana.getByRole('button', { name: 'Create room' }).click()
+  await expect(ana).toHaveURL(/\/room\//)
+  const second = new URL(ana.url()).pathname.split('/').pop() ?? ''
+  await newTab(ana, 'room.ts')
+  const row = ana
+    .getByTestId('explorer-online-people')
+    .getByTestId('invite-row')
+    .filter({ hasText: 'Ben' })
+  await row.getByRole('button', { name: 'Invite' }).click()
+
+  // Ben joins from solo: the room shows its own tab, not the solo one.
+  const toasts = ben.getByRole('region', { name: /Notifications/ })
+  await toasts.getByRole('button', { name: 'Join', exact: true }).click()
+  await expect(ben).toHaveURL(`/room/${second}`)
+  await expect(ben.getByTestId('editor-tab-title')).toHaveText(['room.ts'])
+  await expect(ben.getByTestId('chat-input')).toBeVisible()
+
+  // Solo still holds Ben's own tab.
+  await ben.goto('/solo')
+  await expect(ben.getByTestId('editor-tab-title')).toHaveText(['mine.py'])
+  await ben.reload()
+  await expect(ben.getByTestId('editor-tab-title')).toHaveText(['mine.py'])
 })

@@ -33,6 +33,8 @@ const h = vi.hoisted(() => ({
   texts: new Map<string, string>(),
   /** What `createRoom` was given. */
   created: [] as { settings: unknown; job: { data: RoomExport; includeChat: boolean } }[],
+  /** An invite (or a person's room) this tab asked to join is on its way. */
+  pendingJoin: false,
 }))
 
 vi.mock('sonner', () => ({ toast: { error: h.toastError } }))
@@ -86,6 +88,8 @@ vi.mock('../tabs/tabActions', () => ({
   tabText: (id: string) => h.texts.get(id) ?? '',
 }))
 
+vi.mock('../invites', () => ({ hasPendingJoin: () => h.pendingJoin }))
+
 vi.mock('../session', () => ({
   startSession: () => {
     h.events.push('start session')
@@ -134,6 +138,7 @@ beforeEach(() => {
   h.toastError.mockClear()
   h.texts = new Map()
   h.created.length = 0
+  h.pendingJoin = false
   useTabs.setState({ tabs: [], activeId: null, newFileIn: null })
   useRoom.setState({ ...EMPTY_ROOM })
   useConnection.setState({ status: 'connecting' })
@@ -316,6 +321,84 @@ describe('entering solo', () => {
   })
 })
 
+describe('a room joined while solo is open', () => {
+  const ROOM_TAB: TabMeta = { ...TAB, id: '01HZX0000000000000000000RR', ownerId: 'm' }
+
+  async function soloWithSavedTab(): Promise<void> {
+    await enterSolo()
+    useTabs.setState({ tabs: [TAB], activeId: TAB.id })
+    await vi.waitFor(() => expect(h.saves).toHaveLength(1))
+    h.saves[0]!.finish()
+    h.events.length = 0
+  }
+
+  it('ends solo before the room fills the tab list (an invite accepted from /solo)', async () => {
+    await soloWithSavedTab()
+    h.pendingJoin = true
+
+    let modeWhenJoined = ''
+    const unsubscribe = useRoom.subscribe((s) => {
+      if (s.info) modeWhenJoined = useWorkspace.getState().mode
+    })
+    // `room:joined`: the room is set first, then its tabs arrive.
+    useRoom.setState({ intent: { kind: 'join', code: ROOM_INFO.code }, info: ROOM_INFO })
+    unsubscribe()
+    expect(modeWhenJoined).toBe('room')
+    expect(h.events).toEqual(['close docs', 'release'])
+    useTabs.setState({ tabs: [ROOM_TAB], activeId: ROOM_TAB.id })
+
+    // The room keeps its tabs, and none of them is saved as the solo list.
+    leaveSolo()
+    expect(useTabs.getState().tabs).toEqual([ROOM_TAB])
+    await new Promise((r) => setTimeout(r, 0))
+    expect(h.saves).toHaveLength(1)
+  })
+
+  it('ends solo when a room this tab asked for is joined', async () => {
+    await soloWithSavedTab()
+    useRoom.setState({ intent: { kind: 'join', code: ROOM_INFO.code } })
+    useRoom.setState({ info: ROOM_INFO })
+    expect(useWorkspace.getState().mode).toBe('room')
+  })
+
+  it('stays solo for a room nobody asked for any more (a create still in flight when left)', async () => {
+    await soloWithSavedTab()
+    useRoom.setState({ info: ROOM_INFO })
+    expect(useWorkspace.getState().mode).toBe('solo')
+    expect(useTabs.getState().tabs).toEqual([TAB])
+    expect(h.events).toEqual([])
+  })
+
+  it('stops watching once solo is left', async () => {
+    await soloWithSavedTab()
+    leaveSolo()
+    useTabs.setState({ tabs: [ROOM_TAB], activeId: ROOM_TAB.id })
+    h.pendingJoin = true
+    useRoom.setState({ intent: { kind: 'join', code: ROOM_INFO.code }, info: ROOM_INFO })
+    expect(useTabs.getState().tabs).toEqual([ROOM_TAB])
+  })
+})
+
+describe('a share in progress when solo is left', () => {
+  it('ends without a room and without going anywhere', async () => {
+    await enterSolo()
+    useTabs.setState({ tabs: [TAB], activeId: TAB.id })
+    useConnection.setState({ status: 'connected' })
+    const onJoined = vi.fn()
+
+    const sharing = shareSoloAsRoom(onJoined)
+    await vi.waitFor(() => expect(h.created).toHaveLength(1))
+    // Back to home (the solo page unmounts) before the server answers.
+    leaveSolo()
+    expect(await sharing).toEqual({ ok: false, message: null })
+
+    // The answer still arrives, even into a new solo session: nobody is sent to that room.
+    await enterSolo()
+    useRoom.setState({ info: ROOM_INFO })
+    expect(onJoined).not.toHaveBeenCalled()
+    expect(useWorkspace.getState().mode).toBe('solo')
+  })
+})
 describe('share as room', () => {
   const B: TabMeta = {
     ...TAB,

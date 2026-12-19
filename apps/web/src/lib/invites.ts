@@ -53,6 +53,11 @@ export function takePendingJoin(): boolean {
   return was
 }
 
+/** Whether an invite or a person's room accepted here is still on its way (read-only). */
+export function hasPendingJoin(): boolean {
+  return pendingJoin !== null
+}
+
 /** That join failed (the server said why, in a toast). */
 export function onPendingJoinFailed(): void {
   pendingJoin = null

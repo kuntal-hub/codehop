@@ -10,6 +10,7 @@ import { useConnection } from '@/store/connection'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
 import { isSolo, useWorkspace } from '@/store/workspace'
+import { hasPendingJoin } from '../invites'
 import { createRoom, leaveRoom, startSession } from '../session'
 import { loadSoloDocs, tabText } from '../tabs/tabActions'
 import type { SoloDocs } from './soloDocs'
@@ -24,6 +25,11 @@ let stopSaving: (() => void) | null = null
 /** Metadata saves run one after another, so the last state is the one stored. */
 let saving: Promise<void> = Promise.resolve()
 let persistAsked = false
+/** Stops `watchRoom`'s subscription. */
+let stopWatchingRoom: (() => void) | null = null
+/** A Share waiting for its room: settled when the room is joined, fails, or solo is left. */
+let pendingShare: { onJoined: (code: string) => void; done: (result: ShareResult) => void } | null =
+  null
 
 function queueSave(meta: SoloMeta): void {
   saving = saving
@@ -39,6 +45,31 @@ function startSaving(): void {
   stopSaving = useTabs.subscribe((s, prev) => {
     if (s.tabs !== prev.tabs || s.activeId !== prev.activeId) {
       queueSave({ tabs: s.tabs, activeId: s.activeId })
+    }
+  })
+}
+
+/**
+ * While solo is open, a room this tab asked for (Share, an invite or a person's room accepted from
+ * here) ends solo the moment it is joined. `room:joined` sets the room before it fills the tab
+ * list, so solo is left (saver stopped, documents closed, mode `room`) before any room tab
+ * arrives, and the room gets its tabs. A room nobody asked for any more (a create answered after
+ * it was left) is ignored: solo stays as it is.
+ */
+function watchRoom(): void {
+  stopWatchingRoom?.()
+  stopWatchingRoom = useRoom.subscribe((s, prev) => {
+    if (s.info && !prev.info) {
+      const share = pendingShare
+      if (share === null && prev.intent === null && !hasPendingJoin()) return
+      pendingShare = null
+      leaveSolo()
+      share?.onJoined(s.info.code)
+      share?.done({ ok: true, code: s.info.code })
+    } else if (s.error && !prev.error && pendingShare) {
+      const share = pendingShare
+      pendingShare = null
+      share.done({ ok: false, message: s.error.message })
     }
   })
 }
@@ -85,6 +116,7 @@ export async function enterSolo(onLost: () => void = () => undefined): Promise<'
     useTabs.setState({ tabs: [...meta.tabs], activeId: meta.activeId, newFileIn: null })
     useWorkspace.setState({ mode: 'solo' })
     startSaving()
+    watchRoom()
   } catch (error) {
     // Not open here after all: another tab may have it.
     if (gen === generation) releaseSoloLock()
@@ -103,6 +135,12 @@ export function leaveSolo(): void {
   generation++
   stopSaving?.()
   stopSaving = null
+  stopWatchingRoom?.()
+  stopWatchingRoom = null
+  // A Share still waiting for its room ends here: nobody is sent to that room any more.
+  const share = pendingShare
+  pendingShare = null
+  share?.done({ ok: false, message: null })
   // Destroys the docs at once: no edit is written after this (earlier ones are already queued).
   soloDocs?.closeAll()
   if (isSolo()) {
@@ -225,10 +263,10 @@ export type ShareResult = { ok: true; code: string } | { ok: false; message: str
  * it is on this device. Nothing changes when a tab is too large or the server can't be reached.
  *
  * Order matters, so that nothing of the room is saved as the solo workspace: the moment the room
- * is joined, and before its tabs fill the tab list (`room:joined` sets the room first), this
- * leaves solo: the tab-list saver stops, the solo documents close and the mode is `room`. Then
- * `onJoined` runs (still before the room's tabs arrive, so the caller can close the dialog and go
- * to the room in the same update), and the import job fills the room.
+ * is joined, and before its tabs fill the tab list, `watchRoom` leaves solo. Then `onJoined` runs
+ * (still before the room's tabs arrive, so the caller can close the dialog and go to the room in
+ * the same update), and the import job fills the room. Leaving solo before that ends the share:
+ * `{ ok: false, message: null }`, and `onJoined` never runs.
  */
 export async function shareSoloAsRoom(onJoined: (code: string) => void): Promise<ShareResult> {
   const data = soloRoomExport()
@@ -238,18 +276,11 @@ export async function shareSoloAsRoom(onJoined: (code: string) => void): Promise
   if (!(await connect(SHARE_CONNECT_TIMEOUT_MS))) return { ok: false, message: OFFLINE_MESSAGE }
   // Left meanwhile (taken over, or the page closed): there is nothing here to share any more.
   if (gen !== generation || !isSolo()) return { ok: false, message: null }
-  createRoom(data.settings, { data, includeChat: false })
-  return new Promise((resolve) => {
-    const stop = useRoom.subscribe((s) => {
-      if (s.info) {
-        stop()
-        if (gen === generation) leaveSolo()
-        onJoined(s.info.code)
-        resolve({ ok: true, code: s.info.code })
-      } else if (s.error) {
-        stop()
-        resolve({ ok: false, message: s.error.message })
-      }
-    })
+  // Settled by `watchRoom` (joined or failed) or by `leaveSolo`.
+  const result = new Promise<ShareResult>((resolve) => {
+    pendingShare?.done({ ok: false, message: null })
+    pendingShare = { onJoined, done: resolve }
   })
+  createRoom(data.settings, { data, includeChat: false })
+  return result
 }
