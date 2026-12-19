@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { Codicon } from '@/components/Codicon'
 import type { LocalFileLike } from '@/lib/tabs/openFiles'
 import { openLocalFiles } from '@/lib/tabs/tabActions'
@@ -37,6 +37,22 @@ export function FileDropZone({ children }: { children: ReactNode }) {
   const [over, setOver] = useState(false)
   // dragenter/dragleave fire for every child crossed: count them so the overlay doesn't flicker.
   const depth = useRef(0)
+
+  // Outside the zone, a dropped file would replace the app (the browser opens it), leaving the
+  // room: refuse such drops everywhere else on the page.
+  useEffect(() => {
+    const refuse = (e: globalThis.DragEvent) => {
+      if (e.defaultPrevented || e.dataTransfer?.types.includes('Files') !== true) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'none'
+    }
+    window.addEventListener('dragover', refuse)
+    window.addEventListener('drop', refuse)
+    return () => {
+      window.removeEventListener('dragover', refuse)
+      window.removeEventListener('drop', refuse)
+    }
+  }, [])
 
   const claim = (e: DragEvent) => {
     if (!carriesFiles(e)) return false

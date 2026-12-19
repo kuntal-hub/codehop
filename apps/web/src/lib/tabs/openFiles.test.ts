@@ -47,6 +47,20 @@ describe('fileTitle', () => {
     expect(taken.endsWith('-2.json')).toBe(true)
     expect(fileTitle('   ', [])).toBe('Untitled')
   })
+
+  it('numbers a taken name even when its extension leaves no room', () => {
+    const name = `${'a'.repeat(80)}.${'b'.repeat(79)}`
+    const first = fileTitle(name, [])
+    const second = fileTitle(name, [first])
+    const third = fileTitle(name, [first, second])
+    expect(new Set([first, second, third]).size).toBe(3)
+    for (const t of [first, second, third]) expect(t.length).toBeLessThanOrEqual(80)
+    expect(third.endsWith('-3')).toBe(true)
+  })
+
+  it('replaces the control characters the server refuses (C1 too)', () => {
+    expect(fileTitle('a\u0085b\u009f.ts', [])).toBe('a-b-.ts')
+  })
 })
 
 describe('planOpenFiles', () => {
@@ -80,6 +94,18 @@ describe('planOpenFiles', () => {
       { name: 'logo.png', reason: 'not-text' },
       { name: 'b.ts', reason: 'no-room' },
     ])
+  })
+
+  it('skips a file that cannot be read and still opens the rest', async () => {
+    const broken = {
+      name: 'cloud.ts',
+      size: 10,
+      arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotReadableError')),
+    }
+    const plan = await planOpenFiles([f('a.ts', 'a'), broken, f('b.ts', 'b')], [])
+    expect(plan.open.map((t) => t.title)).toEqual(['a.ts', 'b.ts'])
+    expect(plan.skipped).toEqual([{ name: 'cloud.ts', reason: 'unreadable' }])
+    expect(openSummary(plan).description).toBe("Skipped 1: cloud.ts (couldn't be read)")
   })
 
   it('accepts a file of exactly 1 MB', async () => {

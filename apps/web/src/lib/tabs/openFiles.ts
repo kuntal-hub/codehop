@@ -13,7 +13,7 @@ export interface LocalFileLike {
   arrayBuffer(): Promise<ArrayBuffer>
 }
 
-export type SkipReason = 'too-large' | 'not-text' | 'no-room' | 'folder'
+export type SkipReason = 'too-large' | 'not-text' | 'no-room' | 'folder' | 'unreadable'
 
 export interface PlannedTab {
   title: string
@@ -31,6 +31,7 @@ const REASONS: Record<SkipReason, string> = {
   'not-text': 'not a text file',
   'no-room': `the room already has ${String(LIMITS.maxTabs)} tabs`,
   folder: 'a folder',
+  unreadable: "couldn't be read",
 }
 
 /**
@@ -47,7 +48,7 @@ export function decodeText(bytes: Uint8Array): string | null {
 }
 
 // eslint-disable-next-line no-control-regex
-const UNSAFE = /[\\/\u0000-\u001f\u007f]/g
+const UNSAFE = /[\\/\u0000-\u001f\u007f-\u009f]/g
 
 /** `name` → `[base, ext]`, splitting at the last dot unless it starts the name (`.env`). */
 function splitName(name: string): [string, string] {
@@ -58,8 +59,10 @@ function splitName(name: string): [string, string] {
 /** `base + suffix + ext`, shortening the base so the whole stays within a title's length. */
 function fit(base: string, suffix: string, ext: string): string {
   const room = LIMITS.maxTabTitleLength - suffix.length - ext.length
-  // An extension too long to keep is cut along with the rest.
-  if (room < 1) return `${base}${suffix}${ext}`.slice(0, LIMITS.maxTabTitleLength)
+  // An extension too long to keep is cut along with the rest; the number always stays, so that
+  // `-2`, `-3`… keep giving new names.
+  if (room < 1)
+    return `${`${base}${ext}`.slice(0, LIMITS.maxTabTitleLength - suffix.length)}${suffix}`
   return `${base.slice(0, room).trimEnd() || base.slice(0, room)}${suffix}${ext}`
 }
 
@@ -95,7 +98,15 @@ export async function planOpenFiles(
       skip(file.name, 'too-large')
       continue
     }
-    const content = decodeText(new Uint8Array(await file.arrayBuffer()))
+    let bytes: ArrayBuffer
+    try {
+      bytes = await file.arrayBuffer()
+    } catch {
+      // An online-only cloud file while offline, a locked file, one moved since it was picked…
+      skip(file.name, 'unreadable')
+      continue
+    }
+    const content = decodeText(new Uint8Array(bytes))
     if (content === null) {
       skip(file.name, 'not-text')
       continue

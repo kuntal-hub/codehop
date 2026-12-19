@@ -132,6 +132,25 @@ test('dropping files on the editor opens them as tabs', async ({ browser }) => {
   await expect.poll(() => editorText(ana)).toBe('keep')
 })
 
+test('a file dropped outside the editor does not leave the room', async ({ browser }) => {
+  const ana = await newPage(browser)
+  await createRoom(ana, 'Ana')
+  await expect(ana.getByTestId('empty-open-file')).toBeVisible()
+
+  // The browser would open the file in place of the app unless the page cancels the drag.
+  const cancelled = await ana.getByRole('complementary', { name: 'Explorer' }).evaluate((el) => {
+    const data = new DataTransfer()
+    data.items.add(new File(['x'], 'x.ts'))
+    return (['dragover', 'drop'] as const).map(
+      (type) =>
+        !el.dispatchEvent(
+          new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }),
+        ),
+    )
+  })
+  expect(cancelled).toEqual([true, true])
+})
+
 test('the empty editor offers Open file', async ({ browser }) => {
   const ana = await newPage(browser)
   await createRoom(ana, 'Ana')
