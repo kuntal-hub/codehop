@@ -8,6 +8,7 @@ import {
   type TermColor,
 } from '@/store/terminal'
 import { shell } from '@/store/ui'
+import { isSolo } from '@/store/workspace'
 import { abortJob } from './jobs'
 import { printerFor } from './print'
 import type { Cell, Line, PromptInfo, Seg } from './types'
@@ -25,7 +26,12 @@ export function welcome(id: string): void {
   const print = printerFor(id)
   print.line(
     { text: 'Codehop terminal', tone: 'bold' },
-    { text: ' · drive the room from the keyboard', tone: 'muted' },
+    {
+      text: isSolo()
+        ? ' · drive your tabs from the keyboard'
+        : ' · drive the room from the keyboard',
+      tone: 'muted',
+    },
   )
   print.line(
     { text: 'Type ', tone: 'muted' },

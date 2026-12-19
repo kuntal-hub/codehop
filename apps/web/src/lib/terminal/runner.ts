@@ -10,7 +10,8 @@ import {
   setSessionQuestion,
   useTerminal,
 } from '@/store/terminal'
-import { REGISTRY, groupHelp } from './commands'
+import { isSolo } from '@/store/workspace'
+import { REGISTRY, currentRegistry, groupHelp, isRoomOnlyGroup } from './commands'
 import { abortJob, endJob, giveAnswer, setAnswer, startJob } from './jobs'
 import { ArgError, closest, parseArgs, resolve, tokenize, usageLine } from './parse'
 import { printerFor } from './print'
@@ -28,12 +29,15 @@ import {
  * it and marks the line as succeeded, failed or cancelled. Each session runs one command at a time.
  */
 
+/** What a room-only command says in solo mode (after `<command>: `). */
+const NEEDS_ROOM = "needs a room (you're in solo mode)"
+
 export function promptInfo(): PromptInfo {
   const info = useRoom.getState().info
   const { tabs, activeId } = useTabs.getState()
   return {
     user: usePrefs.getState().displayName ?? 'you',
-    room: info ? formatRoomCode(info.code) : 'codehop',
+    room: isSolo() ? 'solo' : info ? formatRoomCode(info.code) : 'codehop',
     tab: tabs.find((t) => t.id === activeId)?.title ?? null,
     host: info?.viewerRole === 'host',
   }
@@ -135,22 +139,27 @@ async function execute(
 
   if (found.kind === 'empty') return 'ok'
   if (found.kind === 'unknown') {
-    const all = REGISTRY.commands.flatMap((c) => [c.name, ...(c.aliases ?? [])])
+    const offered = currentRegistry()
+    const all = offered.commands.flatMap((c) => [c.name, ...(c.aliases ?? [])])
     const firstWords = [
       ...all.map((n) => n.split(' ')[0] ?? ''),
-      ...REGISTRY.groups.flatMap((g) => (g.keyword !== undefined ? [g.keyword] : [])),
+      ...offered.groups.flatMap((g) => (g.keyword !== undefined ? [g.keyword] : [])),
     ]
     print.error(`codehop: command not found: ${found.name}`, didYouMean(found.name, firstWords))
     return 'error'
   }
   if (found.kind === 'group') {
+    if (isSolo() && isRoomOnlyGroup(found.group.id)) {
+      print.error(`${found.group.keyword ?? found.group.id}: ${NEEDS_ROOM}`)
+      return 'error'
+    }
     if (found.unknown === undefined) {
       groupHelp(print, found.group.id)
       return 'ok'
     }
     const keyword = found.group.keyword ?? ''
-    const subs = REGISTRY.commands
-      .filter((c) => c.name.startsWith(`${keyword} `))
+    const subs = currentRegistry()
+      .commands.filter((c) => c.name.startsWith(`${keyword} `))
       .map((c) => c.name.split(' ')[1] ?? '')
     print.error(
       `${keyword}: unknown command '${found.unknown}'`,
@@ -160,6 +169,10 @@ async function execute(
   }
 
   const { command, consumed, typedName } = found
+  if (command.roomOnly === true && isSolo()) {
+    print.error(`${typedName}: ${NEEDS_ROOM}`)
+    return 'error'
+  }
   if (command.hostOnly === true && useRoom.getState().info?.viewerRole !== 'host') {
     print.error(`${typedName}: only the host can do this`)
     return 'error'

@@ -11,6 +11,7 @@ import { EXPORT_FORMATS, exportRoom } from '@/lib/export/exportRoom'
 import { useCanExport } from '@/lib/export/useCanExport'
 import { installApp, useInstall } from '@/lib/install'
 import { isMacPlatform, shortcutLabel, type Shortcut } from '@/lib/shortcuts'
+import { SOLO_OWNER_ID } from '@/lib/solo/soloMeta'
 import { tabPermissions } from '@/lib/tabs/permissions'
 import {
   canCreateTab,
@@ -39,6 +40,7 @@ import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
 import { useTerminal } from '@/store/terminal'
 import { setLeaveConfirmOpen, setPaletteOpen, setShareOpen, shell, useUi } from '@/store/ui'
+import { useWorkspace } from '@/store/workspace'
 import { ensureTerminal, killAllTerminals, newTerminal } from '@/lib/terminal/sessions'
 
 type Page = 'root' | 'language' | 'rename' | 'close' | 'delete-room'
@@ -196,14 +198,19 @@ function PageContent({
   const terminalCount = useTerminal((s) => Object.keys(s.sessions).length)
   const touch = useTouchDevice()
   const installed = useInstall((s) => s.installed)
+  const solo = useWorkspace((s) => s.mode === 'solo')
   const editor = resolveEditorSettings(
     useEditorPrefs((s) => s.settings),
     touch,
   )
-  if (!info) return null
-  const isHost = info.viewerRole === 'host'
-  const perms = active ? tabPermissions(active, info.you, info.hostMemberId) : null
-  const myTabs = tabs.filter((t) => t.ownerId === info.you)
+  // Solo has no room, so nothing about chat, people, locks or the room is offered.
+  if (!info && !solo) return null
+  const isHost = info?.viewerRole === 'host'
+  const you = solo ? SOLO_OWNER_ID : info?.you
+  const perms = active
+    ? tabPermissions(active, you, solo ? SOLO_OWNER_ID : info?.hostMemberId)
+    : null
+  const myTabs = tabs.filter((t) => t.ownerId === you)
 
   /** Runs `fn` after closing the palette (so focus lands where the command puts it). */
   const run = (fn: () => void) => () => {
@@ -247,7 +254,7 @@ function PageContent({
   }
   if (page === 'close' && active) {
     return (
-      <Group heading={`Close ${active.title} for everyone?`}>
+      <Group heading={solo ? `Close ${active.title}?` : `Close ${active.title} for everyone?`}>
         <Item
           value="close tab"
           icon="close"
@@ -352,7 +359,7 @@ function PageContent({
                 Change language…
               </Item>
             )}
-            {perms.canLock && (
+            {!solo && perms.canLock && (
               <Item
                 value="Lock tab"
                 icon="lock"
@@ -363,7 +370,7 @@ function PageContent({
                 Lock {active.title}
               </Item>
             )}
-            {perms.canUnlock && (
+            {!solo && perms.canUnlock && (
               <Item
                 value="Unlock tab"
                 icon="unlock"
@@ -405,7 +412,7 @@ function PageContent({
             )}
           </>
         )}
-        {myTabs.length > 0 && (
+        {!solo && myTabs.length > 0 && (
           <>
             <Item
               value="Lock all my tabs"
@@ -429,35 +436,37 @@ function PageContent({
         )}
       </Group>
 
-      <Group heading="Chat">
-        <Item
-          value="Focus chat"
-          icon="comment"
-          shortcut="focusChat"
-          onSelect={run(() => {
-            shell.focusChat()
-          })}
-        >
-          Focus chat
-        </Item>
-        <Item
-          value="Copy last message"
-          icon="copy"
-          shortcut="copyLastMessage"
-          onSelect={run(copyLastMessage)}
-        >
-          Copy last message
-        </Item>
-        <Item
-          value="Toggle auto-copy"
-          icon="clippy"
-          onSelect={run(() => {
-            setAutoCopy(!autoCopy)
-          })}
-        >
-          Turn auto-copy {autoCopy ? 'off' : 'on'}
-        </Item>
-      </Group>
+      {!solo && (
+        <Group heading="Chat">
+          <Item
+            value="Focus chat"
+            icon="comment"
+            shortcut="focusChat"
+            onSelect={run(() => {
+              shell.focusChat()
+            })}
+          >
+            Focus chat
+          </Item>
+          <Item
+            value="Copy last message"
+            icon="copy"
+            shortcut="copyLastMessage"
+            onSelect={run(copyLastMessage)}
+          >
+            Copy last message
+          </Item>
+          <Item
+            value="Toggle auto-copy"
+            icon="clippy"
+            onSelect={run(() => {
+              setAutoCopy(!autoCopy)
+            })}
+          >
+            Turn auto-copy {autoCopy ? 'off' : 'on'}
+          </Item>
+        </Group>
+      )}
 
       <Group heading="Editor">
         <Item
@@ -535,75 +544,79 @@ function PageContent({
         </Item>
       </Group>
 
-      <Group heading="Room">
-        <Item
-          value="Share invite QR code"
-          icon="live-share"
-          onSelect={run(() => {
-            setShareOpen(true)
-          })}
-        >
-          Share (QR code and link)
-        </Item>
-        <Item
-          value="Copy room link"
-          icon="link"
-          onSelect={run(() => void copyWithToast(roomLink(info.code), 'Room link copied'))}
-        >
-          Copy room link
-        </Item>
-        <Item
-          value="Copy room code"
-          icon="key"
-          onSelect={run(() => void copyWithToast(formatRoomCode(info.code), 'Room code copied'))}
-        >
-          Copy room code
-        </Item>
-        {exportAllowed &&
-          EXPORT_FORMATS.map(({ format, label, icon }) => (
-            <Item
-              key={format}
-              value={`Export ${label}`}
-              icon={icon}
-              onSelect={run(() => {
-                exportRoom(format)
-              })}
-            >
-              Export as {label}
-            </Item>
-          ))}
-        <Item
-          value="Leave room"
-          icon="sign-out"
-          onSelect={run(() => {
-            setLeaveConfirmOpen(true)
-          })}
-        >
-          Leave room
-        </Item>
-        {isHost && (
+      {!solo && info && (
+        <Group heading="Room">
           <Item
-            value="Delete room"
-            icon="trash"
-            onSelect={() => {
-              go('delete-room')
-            }}
+            value="Share invite QR code"
+            icon="live-share"
+            onSelect={run(() => {
+              setShareOpen(true)
+            })}
           >
-            Delete room…
+            Share (QR code and link)
           </Item>
-        )}
-      </Group>
+          <Item
+            value="Copy room link"
+            icon="link"
+            onSelect={run(() => void copyWithToast(roomLink(info.code), 'Room link copied'))}
+          >
+            Copy room link
+          </Item>
+          <Item
+            value="Copy room code"
+            icon="key"
+            onSelect={run(() => void copyWithToast(formatRoomCode(info.code), 'Room code copied'))}
+          >
+            Copy room code
+          </Item>
+          {exportAllowed &&
+            EXPORT_FORMATS.map(({ format, label, icon }) => (
+              <Item
+                key={format}
+                value={`Export ${label}`}
+                icon={icon}
+                onSelect={run(() => {
+                  exportRoom(format)
+                })}
+              >
+                Export as {label}
+              </Item>
+            ))}
+          <Item
+            value="Leave room"
+            icon="sign-out"
+            onSelect={run(() => {
+              setLeaveConfirmOpen(true)
+            })}
+          >
+            Leave room
+          </Item>
+          {isHost && (
+            <Item
+              value="Delete room"
+              icon="trash"
+              onSelect={() => {
+                go('delete-room')
+              }}
+            >
+              Delete room…
+            </Item>
+          )}
+        </Group>
+      )}
 
       <Group heading="View">
-        <Item
-          value="Toggle chat"
-          icon="comment-discussion"
-          onSelect={run(() => {
-            shell.toggleChat()
-          })}
-        >
-          Toggle chat panel
-        </Item>
+        {!solo && (
+          <Item
+            value="Toggle chat"
+            icon="comment-discussion"
+            onSelect={run(() => {
+              shell.toggleChat()
+            })}
+          >
+            Toggle chat panel
+          </Item>
+        )}
         <Item
           value="Toggle terminal"
           keywords={['console', 'shell', 'command line']}
@@ -668,15 +681,17 @@ function PageContent({
         >
           Show Explorer
         </Item>
-        <Item
-          value="Show people"
-          icon="organization"
-          onSelect={run(() => {
-            shell.showView('people')
-          })}
-        >
-          Show People
-        </Item>
+        {!solo && (
+          <Item
+            value="Show people"
+            icon="organization"
+            onSelect={run(() => {
+              shell.showView('people')
+            })}
+          >
+            Show People
+          </Item>
+        )}
         <Item
           value="Show settings"
           icon="settings-gear"

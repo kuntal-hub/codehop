@@ -7,6 +7,7 @@ import { useRoom } from '@/store/room'
 import { onlineCount } from '@/store/roomModel'
 import { useTabs } from '@/store/tabs'
 import { shell, useUi } from '@/store/ui'
+import { useWorkspace } from '@/store/workspace'
 import { StatusBar, StatusItem } from './StatusBar'
 
 export function RoomStatusBar() {
@@ -14,38 +15,50 @@ export function RoomStatusBar() {
   const terminalOpen = useUi((s) => s.terminalOpen)
   const members = useRoom((s) => s.members)
   const active = useTabs((s) => s.tabs.find((t) => t.id === s.activeId))
-  if (!info) return <StatusBar />
+  const solo = useWorkspace((s) => s.mode === 'solo')
+  if (!info && !solo) return <StatusBar />
+  // No locks when working alone.
   const lockOwner =
-    active?.lockedBy === undefined
+    solo || !info || active?.lockedBy === undefined
       ? null
       : active.lockedBy === info.you
         ? 'you'
         : (members.find((m) => m.memberId === active.lockedBy)?.name ?? 'someone')
   return (
     <StatusBar
+      showConnection={!solo}
       left={
-        <>
-          <StatusItem
-            tooltip="Copy room code"
-            data-testid="status-room-code"
-            onClick={() => {
-              void copyWithToast(formatRoomCode(info.code), 'Room code copied')
-            }}
-          >
-            <Codicon name="key" />
-            <span className="font-mono">{formatRoomCode(info.code)}</span>
+        solo ? (
+          <StatusItem tooltip="Kept in this browser" disabled data-testid="status-solo">
+            <Codicon name="device-desktop" />
+            Solo · saved on this device
           </StatusItem>
-          <StatusItem tooltip="People online / max" disabled data-testid="status-members">
-            <Codicon name="person" />
-            {onlineCount(members)}/{info.settings.maxParticipants}
-          </StatusItem>
-          {info.viewerRole === 'host' && (
-            <StatusItem tooltip="You are the host" disabled>
-              <Codicon name="star-full" />
-              Host
-            </StatusItem>
-          )}
-        </>
+        ) : (
+          info && (
+            <>
+              <StatusItem
+                tooltip="Copy room code"
+                data-testid="status-room-code"
+                onClick={() => {
+                  void copyWithToast(formatRoomCode(info.code), 'Room code copied')
+                }}
+              >
+                <Codicon name="key" />
+                <span className="font-mono">{formatRoomCode(info.code)}</span>
+              </StatusItem>
+              <StatusItem tooltip="People online / max" disabled data-testid="status-members">
+                <Codicon name="person" />
+                {onlineCount(members)}/{info.settings.maxParticipants}
+              </StatusItem>
+              {info.viewerRole === 'host' && (
+                <StatusItem tooltip="You are the host" disabled>
+                  <Codicon name="star-full" />
+                  Host
+                </StatusItem>
+              )}
+            </>
+          )
+        )
       }
       right={
         <>

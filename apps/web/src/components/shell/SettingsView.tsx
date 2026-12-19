@@ -16,6 +16,7 @@ import {
 } from '@/store/editorPrefs'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
+import { useWorkspace } from '@/store/workspace'
 
 const JOIN_MODE = { auto: 'Join instantly', ask: 'Ask host first' } as const
 const EXPORT_MODE = { all: 'Everyone', selected: 'Selected people', none: 'Host only' } as const
@@ -349,6 +350,7 @@ function RoomSettingsSection({ settings, isHost }: { settings: RoomSettings; isH
 }
 
 export function SettingsView() {
+  const solo = useWorkspace((s) => s.mode === 'solo')
   const settings = useRoom((s) => s.info?.settings)
   const isHost = useRoom((s) => s.info?.viewerRole === 'host')
   const theme = usePrefs((s) => s.theme)
@@ -367,15 +369,24 @@ export function SettingsView() {
             {theme === 'dark' ? 'Dark' : 'Light'}
           </button>
         </Row>
-        <Row label="Auto-copy new messages" htmlFor="setting-autocopy">
-          <Toggle id="setting-autocopy" checked={autoCopy} onChange={setAutoCopy} />
-        </Row>
-        <Row label="Appear offline to your people" htmlFor="setting-appear-offline">
-          <Toggle id="setting-appear-offline" checked={appearOffline} onChange={setAppearOffline} />
-        </Row>
+        {/* Chat and presence need a room. */}
+        {!solo && (
+          <>
+            <Row label="Auto-copy new messages" htmlFor="setting-autocopy">
+              <Toggle id="setting-autocopy" checked={autoCopy} onChange={setAutoCopy} />
+            </Row>
+            <Row label="Appear offline to your people" htmlFor="setting-appear-offline">
+              <Toggle
+                id="setting-appear-offline"
+                checked={appearOffline}
+                onChange={setAppearOffline}
+              />
+            </Row>
+          </>
+        )}
       </section>
       <EditorSettingsSection />
-      {settings && <RoomSettingsSection settings={settings} isHost={isHost} />}
+      {!solo && settings && <RoomSettingsSection settings={settings} isHost={isHost} />}
     </div>
   )
 }

@@ -125,6 +125,8 @@ export interface CommandDef {
   /** Arguments are taken as typed: no flags, no quote handling (`say`, `echo`). */
   raw?: boolean
   hostOnly?: boolean
+  /** Needs a room (chat, people, room settings, locks): refused, and not listed, in solo mode. */
+  roomOnly?: boolean
   details?: string[]
   examples?: string[]
   run: (ctx: Ctx) => void | Promise<void>

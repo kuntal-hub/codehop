@@ -11,7 +11,7 @@ import {
 import { useNavigate } from 'react-router'
 import { Codicon } from '@/components/Codicon'
 import { Tooltip } from '@/components/ui/tooltip'
-import { REGISTRY } from '@/lib/terminal/commands'
+import { currentRegistry } from '@/lib/terminal/commands'
 import { commonPrefix, complete } from '@/lib/terminal/parse'
 import { answerQuestion, interrupt, promptInfo, runLine } from '@/lib/terminal/runner'
 import { welcome } from '@/lib/terminal/sessions'
@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
+import { useWorkspace } from '@/store/workspace'
 import {
   appendLines,
   clearLines,
@@ -50,8 +51,10 @@ function usePromptInfo(): PromptInfo {
   const user = usePrefs((s) => s.displayName ?? 'you')
   const code = useRoom((s) => s.info?.code)
   const host = useRoom((s) => s.info?.viewerRole === 'host')
+  const solo = useWorkspace((s) => s.mode === 'solo')
   const tab = useTabs((s) => s.tabs.find((t) => t.id === s.activeId)?.title ?? null)
-  return { user, room: code !== undefined ? formatRoomCode(code) : 'codehop', tab, host }
+  const room = solo ? 'solo' : code !== undefined ? formatRoomCode(code) : 'codehop'
+  return { user, room, tab, host }
 }
 
 /**
@@ -176,7 +179,7 @@ export function SessionPane({
     const fromHistory = history.findLast((h) => h.startsWith(value) && h !== value)
     if (fromHistory !== undefined) return fromHistory.slice(value.length)
     if (/\s$/.test(value)) return ''
-    const c = complete(REGISTRY, value)
+    const c = complete(currentRegistry(), value)
     const word = value.slice(c.from)
     const only = c.candidates.length === 1 ? c.candidates[0] : undefined
     if (
@@ -228,7 +231,7 @@ export function SessionPane({
     const caret = input?.selectionStart ?? value.length
     const before = value.slice(0, caret)
     const after = value.slice(caret)
-    const c = complete(REGISTRY, before)
+    const c = complete(currentRegistry(), before)
     if (c.candidates.length === 0) return
     const only = c.candidates.length === 1 ? c.candidates[0] : undefined
     if (only) {

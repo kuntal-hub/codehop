@@ -12,6 +12,7 @@ import { MobileShell } from './MobileShell'
 import { RoomOverlays } from './RoomOverlays'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { focusChatInput, registerShell, setTerminalShown, shell } from '@/store/ui'
+import { isSolo, useWorkspace } from '@/store/workspace'
 
 // The terminal's code is loaded the first time it opens.
 const TerminalPanel = lazy(() => import('@/components/terminal/TerminalPanel'))
@@ -55,8 +56,13 @@ function DesktopShell() {
   const sideRef = usePanelRef()
   const chatRef = usePanelRef()
   const terminalRef = usePanelRef()
-  const layout = useDefaultLayout({ id: 'room', storage: layoutStorage })
-  const editorLayout = useDefaultLayout({ id: 'room-editor', storage: layoutStorage })
+  // Solo has no chat panel, so its layout is remembered apart from a room's.
+  const solo = useWorkspace((s) => s.mode === 'solo')
+  const layout = useDefaultLayout({ id: solo ? 'solo' : 'room', storage: layoutStorage })
+  const editorLayout = useDefaultLayout({
+    id: solo ? 'solo-editor' : 'room-editor',
+    storage: layoutStorage,
+  })
   const terminalOpen = terminalSize > 0
   if (terminalOpen && !terminalLoaded) setTerminalLoaded(true)
 
@@ -116,10 +122,12 @@ function DesktopShell() {
         else panel?.collapse()
       },
       showView: (next) => {
+        if (isSolo() && next === 'people') return
         setView(next)
         sideRef.current?.expand()
       },
       focusChat: () => {
+        if (isSolo()) return
         chatRef.current?.expand()
         focusChatInput()
       },
@@ -143,7 +151,7 @@ function DesktopShell() {
           }}
         />
         <Group
-          id="room"
+          id={solo ? 'solo' : 'room'}
           orientation="horizontal"
           className="min-w-0 flex-1"
           defaultLayout={layout.defaultLayout}
@@ -164,7 +172,7 @@ function DesktopShell() {
           <ResizeHandle />
           <Panel id="editor" minSize="30%">
             <Group
-              id="room-editor"
+              id={solo ? 'solo-editor' : 'room-editor'}
               orientation="vertical"
               className="h-full"
               defaultLayout={editorLayout.defaultLayout}
@@ -203,19 +211,23 @@ function DesktopShell() {
               </Panel>
             </Group>
           </Panel>
-          <ResizeHandle />
-          <Panel
-            id="chat"
-            panelRef={chatRef}
-            collapsible
-            minSize={220}
-            defaultSize="25%"
-            onResize={(size) => {
-              setChatCollapsed(size.inPixels < 1)
-            }}
-          >
-            <ChatPanel />
-          </Panel>
+          {!solo && (
+            <>
+              <ResizeHandle />
+              <Panel
+                id="chat"
+                panelRef={chatRef}
+                collapsible
+                minSize={220}
+                defaultSize="25%"
+                onResize={(size) => {
+                  setChatCollapsed(size.inPixels < 1)
+                }}
+              >
+                <ChatPanel />
+              </Panel>
+            </>
+          )}
         </Group>
       </div>
       <RoomStatusBar />

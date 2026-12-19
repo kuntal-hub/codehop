@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router'
 import { Codicon } from '@/components/Codicon'
 import { Tooltip } from '@/components/ui/tooltip'
 import { installApp, useInstall } from '@/lib/install'
@@ -6,6 +7,7 @@ import { cn } from '@/lib/utils'
 import { useRoom } from '@/store/room'
 import { useTerminal } from '@/store/terminal'
 import { setLeaveConfirmOpen, setShareOpen, type SideView } from '@/store/ui'
+import { useWorkspace } from '@/store/workspace'
 import { ExportMenu } from './ExportMenu'
 
 export type { SideView }
@@ -72,6 +74,8 @@ export function ActivityBar({
   const terminalCount = useTerminal((s) => s.groups.reduce((n, g) => n + g.panes.length, 0))
   const waitingCount = useRoom((s) => (s.info?.viewerRole === 'host' ? s.joinRequests.length : 0))
   const installed = useInstall((s) => s.installed)
+  const solo = useWorkspace((s) => s.mode === 'solo')
+  const navigate = useNavigate()
 
   return (
     <nav className="bg-activity flex w-12 shrink-0 flex-col justify-between" aria-label="Views">
@@ -85,22 +89,26 @@ export function ActivityBar({
             onSelectView('explorer')
           }}
         />
-        <ActivityButton
-          icon="organization"
-          label={waitingCount > 0 ? `People (${String(waitingCount)} waiting)` : 'People'}
-          testId="activity-people"
-          badge={waitingCount}
-          active={view === 'people'}
-          onClick={() => {
-            onSelectView('people')
-          }}
-        />
-        <ActivityButton
-          icon="comment-discussion"
-          label={chatOpen ? 'Hide chat' : 'Show chat'}
-          active={chatOpen}
-          onClick={onToggleChat}
-        />
+        {!solo && (
+          <>
+            <ActivityButton
+              icon="organization"
+              label={waitingCount > 0 ? `People (${String(waitingCount)} waiting)` : 'People'}
+              testId="activity-people"
+              badge={waitingCount}
+              active={view === 'people'}
+              onClick={() => {
+                onSelectView('people')
+              }}
+            />
+            <ActivityButton
+              icon="comment-discussion"
+              label={chatOpen ? 'Hide chat' : 'Show chat'}
+              active={chatOpen}
+              onClick={onToggleChat}
+            />
+          </>
+        )}
         <ActivityButton
           icon="terminal"
           label={`${terminalOpen ? 'Hide' : 'Show'} terminal (${shortcutLabel('toggleTerminal', isMacPlatform())})`}
@@ -109,14 +117,17 @@ export function ActivityBar({
           badge={terminalCount > 1 ? terminalCount : 0}
           onClick={onToggleTerminal}
         />
-        <ActivityButton
-          icon="live-share"
-          label="Share (QR code and link)"
-          testId="activity-share"
-          onClick={() => {
-            setShareOpen(true)
-          }}
-        />
+        {/* Solo gets its own Share (as a room) later. */}
+        {!solo && (
+          <ActivityButton
+            icon="live-share"
+            label="Share (QR code and link)"
+            testId="activity-share"
+            onClick={() => {
+              setShareOpen(true)
+            }}
+          />
+        )}
         <ExportMenu />
       </div>
       <div className="flex flex-col">
@@ -128,14 +139,25 @@ export function ActivityBar({
             onClick={() => void installApp()}
           />
         )}
-        <ActivityButton
-          icon="sign-out"
-          label="Leave room"
-          testId="activity-leave"
-          onClick={() => {
-            setLeaveConfirmOpen(true)
-          }}
-        />
+        {solo ? (
+          <ActivityButton
+            icon="close"
+            label="Close"
+            testId="activity-close-solo"
+            onClick={() => {
+              void navigate('/')
+            }}
+          />
+        ) : (
+          <ActivityButton
+            icon="sign-out"
+            label="Leave room"
+            testId="activity-leave"
+            onClick={() => {
+              setLeaveConfirmOpen(true)
+            }}
+          />
+        )}
         <ActivityButton
           icon="settings-gear"
           label="Settings"

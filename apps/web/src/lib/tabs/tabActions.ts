@@ -263,6 +263,11 @@ function sendWhenConnected(send: () => void): boolean {
   return true
 }
 
+/** What the limit toast says: a room is shared, solo is yours alone. */
+function tabLimitMessage(): string {
+  return `${isSolo() ? 'You' : 'A room'} can have at most ${String(LIMITS.maxTabs)} tabs.`
+}
+
 export function canCreateTab(): boolean {
   return useTabs.getState().tabs.length < LIMITS.maxTabs
 }
@@ -273,7 +278,7 @@ export function createTab(
 ): string | null {
   const { tabs } = useTabs.getState()
   if (!canCreateTab()) {
-    toast.error(`A room can have at most ${String(LIMITS.maxTabs)} tabs.`)
+    toast.error(tabLimitMessage())
     return null
   }
   const title = opts.title ?? nextUntitled(tabs)
@@ -356,7 +361,7 @@ export async function openLocalFiles(files: readonly LocalFileLike[]): Promise<v
 /** Opens the browser's file picker (several files at once) and opens the picked files as tabs. */
 export function pickAndOpenFiles(): void {
   if (!canCreateTab()) {
-    toast.error(`A room can have at most ${String(LIMITS.maxTabs)} tabs.`)
+    toast.error(tabLimitMessage())
     return
   }
   if (!isSolo() && useConnection.getState().status !== 'connected') {
@@ -436,7 +441,7 @@ export function setTabLanguage(tab: TabMeta, language: TabLanguage): void {
 /** Opens the "new file" name box, in the explorer's tab list or at the end of the tab strip. */
 export function startNewFile(where: NewFilePlace = 'tabs'): void {
   if (!canCreateTab()) {
-    toast.error(`A room can have at most ${String(LIMITS.maxTabs)} tabs.`)
+    toast.error(tabLimitMessage())
     return
   }
   useTabs.setState({ newFileIn: where })

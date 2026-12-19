@@ -12,6 +12,7 @@ import {
 } from '@/lib/tabs/tabActions'
 import { cn } from '@/lib/utils'
 import { useTabs } from '@/store/tabs'
+import { useWorkspace } from '@/store/workspace'
 import { EditorActions } from './EditorActions'
 import { NewFileInput } from './NewFileInput'
 import { TabIcon } from './TabIcon'
@@ -26,6 +27,7 @@ export function TabStrip() {
   const [closing, setClosing] = useState<TabMeta | null>(null)
   const active = tabs.find((t) => t.id === activeId)
   const full = tabs.length >= LIMITS.maxTabs
+  const solo = useWorkspace((s) => s.mode === 'solo')
 
   return (
     <div className="bg-tabs flex h-[35px] shrink-0 items-stretch max-[899px]:h-11">
@@ -103,8 +105,12 @@ export function TabStrip() {
         onOpenChange={(open) => {
           if (!open) setClosing(null)
         }}
-        title={`Close ${closing?.title ?? 'tab'} for everyone?`}
-        description="The tab and its content are removed for everyone in the room. This can't be undone."
+        title={`Close ${closing?.title ?? 'tab'}${solo ? '' : ' for everyone'}?`}
+        description={
+          solo
+            ? "The tab and its content are deleted from this device. This can't be undone."
+            : "The tab and its content are removed for everyone in the room. This can't be undone."
+        }
         confirmLabel="Close tab"
         onConfirm={() => {
           if (closing) closeTab(closing)
@@ -131,6 +137,7 @@ function EditorTab({
   onClose: () => void
 }) {
   const ctx = useTabContext(tab)
+  const solo = useWorkspace((s) => s.mode === 'solo')
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -140,8 +147,12 @@ function EditorTab({
   const tooltip = (
     <span>
       {tab.title} · {TAB_LANGUAGES[tab.language].label}
-      <br />
-      Owner: {ctx.ownerName}
+      {!solo && (
+        <>
+          <br />
+          Owner: {ctx.ownerName}
+        </>
+      )}
       {ctx.locked && (
         <>
           <br />

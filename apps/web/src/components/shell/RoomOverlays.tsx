@@ -12,6 +12,7 @@ import { toggleWordWrap } from '@/store/editorPrefs'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
 import { setLeaveConfirmOpen, setPaletteOpen, setShareOpen, shell, useUi } from '@/store/ui'
+import { isSolo } from '@/store/workspace'
 
 const CommandPalette = lazy(() => import('@/components/palette/CommandPalette'))
 
@@ -38,10 +39,12 @@ function useGlobalShortcuts(): void {
         case 'palette':
           setPaletteOpen(!useUi.getState().paletteOpen)
           return
+        // There is no chat in solo: its shortcuts do nothing.
         case 'copyLastMessage':
-          copyLastMessage()
+          if (!isSolo()) copyLastMessage()
           return
         case 'focusChat':
+          if (isSolo()) return
           setPaletteOpen(false)
           shell.focusChat()
           return

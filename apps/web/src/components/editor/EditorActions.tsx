@@ -6,6 +6,7 @@ import { sendSelectionToChat } from '@/lib/editor/sendSelection'
 import { copyTab, downloadTab, setAllMyTabsLocked, setTabLocked } from '@/lib/tabs/tabActions'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
+import { useWorkspace } from '@/store/workspace'
 import { LanguageMenu } from './LanguageMenu'
 import { useTabContext } from './useTabContext'
 
@@ -48,6 +49,8 @@ export function EditorActions({
   const ctx = useTabContext(tab)
   const you = useRoom((s) => s.info?.you)
   const ownsAny = useTabs((s) => s.tabs.some((t) => t.ownerId === you))
+  // Every solo tab is yours, but there is nobody to lock it against and no chat to send to.
+  const solo = useWorkspace((s) => s.mode === 'solo')
 
   return (
     <div className="bg-tabs flex shrink-0 items-center gap-0.5 px-1.5">
@@ -64,7 +67,7 @@ export function EditorActions({
           </button>
         }
       />
-      {ctx.canLock && (
+      {!solo && ctx.canLock && (
         <ToolbarButton
           icon="unlock"
           label="Lock tab (others become read-only)"
@@ -74,7 +77,7 @@ export function EditorActions({
           }}
         />
       )}
-      {ctx.canUnlock && (
+      {!solo && ctx.canUnlock && (
         <ToolbarButton
           icon="lock"
           label={ctx.isOwner ? 'Unlock tab' : `Force unlock (locked by ${ctx.ownerName})`}
@@ -115,15 +118,17 @@ export function EditorActions({
         >
           Download
         </MenuItem>
-        <MenuItem
-          icon="comment"
-          onSelect={() => {
-            sendSelectionToChat(tab)
-          }}
-        >
-          Send selection to chat
-        </MenuItem>
-        {ownsAny && (
+        {!solo && (
+          <MenuItem
+            icon="comment"
+            onSelect={() => {
+              sendSelectionToChat(tab)
+            }}
+          >
+            Send selection to chat
+          </MenuItem>
+        )}
+        {!solo && ownsAny && (
           <>
             <MenuSeparator />
             <MenuItem

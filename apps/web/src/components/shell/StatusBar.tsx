@@ -70,11 +70,20 @@ export function ThemeToggleItem() {
 }
 
 /** VS Code-style status bar. */
-export function StatusBar({ left, right }: { left?: ReactNode; right?: ReactNode }) {
+export function StatusBar({
+  left,
+  right,
+  showConnection = true,
+}: {
+  left?: ReactNode
+  right?: ReactNode
+  /** Off in solo, which uses no connection. */
+  showConnection?: boolean
+}) {
   return (
     <footer className="bg-status text-status-fg flex h-[22px] shrink-0 items-center justify-between text-xs select-none">
       <div className="flex h-full items-center">
-        <ConnectionStatusItem />
+        {showConnection && <ConnectionStatusItem />}
         {left}
       </div>
       <div className="flex h-full items-center">

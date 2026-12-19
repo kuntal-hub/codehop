@@ -25,6 +25,7 @@ import { getActiveEditor, revealWhenReady } from '@/lib/editor/activeEditor'
 import { canExportNow, exportRoom, type ExportFormat } from '@/lib/export/exportRoom'
 import { leaveRoom, renameMe } from '@/lib/session'
 import { isMacPlatform, shortcutLabel } from '@/lib/shortcuts'
+import { SOLO_OWNER_ID } from '@/lib/solo/soloMeta'
 import { tabPermissions } from '@/lib/tabs/permissions'
 import {
   canCreateTab,
@@ -45,9 +46,10 @@ import { useConnection } from '@/store/connection'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
 import type { MemberInfo, RoomInfo } from '@/store/roomModel'
-import { useTabs } from '@/store/tabs'
+import { newFileNameError, useTabs } from '@/store/tabs'
 import { clearHistory, clearLines, useTerminal } from '@/store/terminal'
 import { setPaletteOpen, setShareOpen, shell, type SideView } from '@/store/ui'
+import { isSolo } from '@/store/workspace'
 import { quote, usageLine, type Registry } from './parse'
 import { killTerminal } from './sessions'
 import { TERMINAL_COMMANDS } from './terminalCommands'
@@ -82,7 +84,16 @@ function isHost(): boolean {
   return useRoom.getState().info?.viewerRole === 'host'
 }
 
+/** Who is acting on tabs: you in a room; in solo, the one local owner (and host). */
+function actor(): { you: string; hostMemberId: string } {
+  if (isSolo()) return { you: SOLO_OWNER_ID, hostMemberId: SOLO_OWNER_ID }
+  const info = room()
+  return { you: info.you, hostMemberId: info.hostMemberId }
+}
+
 function requireOnline(): void {
+  // Solo applies everything on this device: there is no server to reach.
+  if (isSolo()) return
   if (useConnection.getState().status !== 'connected') {
     throw new CommandError("you're offline. Try again once you're reconnected.")
   }
@@ -205,8 +216,9 @@ function printTabs(print: Printer): void {
     return
   }
   const activeId = useTabs.getState().activeId
+  const solo = isSolo()
   print.table(
-    all.map((t, i) => {
+    all.map((t, i): Cell[] => {
       const active = t.id === activeId
       return [
         active ? { text: '●', tone: 'green', title: 'Active tab' } : '',
@@ -220,13 +232,18 @@ function printTabs(print: Printer): void {
           title: `Open ${t.title}`,
         },
         TAB_LANGUAGES[t.language].label,
-        memberName(t.ownerId),
-        t.lockedBy !== undefined
-          ? { text: `locked by ${memberName(t.lockedBy)}`, tone: 'yellow' }
-          : '',
+        // No owners and no locks when working alone.
+        ...(solo
+          ? []
+          : [
+              memberName(t.ownerId),
+              t.lockedBy !== undefined
+                ? ({ text: `locked by ${memberName(t.lockedBy)}`, tone: 'yellow' } satisfies Seg)
+                : '',
+            ]),
       ]
     }),
-    ['', '#', 'Name', 'Language', 'Owner', ''],
+    solo ? ['', '#', 'Name', 'Language'] : ['', '#', 'Name', 'Language', 'Owner', ''],
   )
   print.line(
     muted(`${String(all.length)} of ${String(LIMITS.maxTabs)} tabs · click a name to open it`),
@@ -349,6 +366,17 @@ export const GROUPS: Group[] = [
 
 const SIDE_VIEWS: SideView[] = ['explorer', 'people', 'settings']
 const TOGGLES = ['sidebar', 'chat', 'terminal'] as const
+/** There is no People view or chat panel in solo. */
+const sideViews = (): SideView[] =>
+  isSolo() ? SIDE_VIEWS.filter((v) => v !== 'people') : SIDE_VIEWS
+const toggles = (): readonly string[] => (isSolo() ? TOGGLES.filter((t) => t !== 'chat') : TOGGLES)
+const oneOf = (words: readonly string[]): string =>
+  words.length < 2
+    ? (words[0] ?? '')
+    : `${words
+        .slice(0, -1)
+        .map((w) => `'${w}'`)
+        .join(', ')} or '${words.at(-1) ?? ''}'`
 const EXPORTS: Record<string, ExportFormat> = {
   md: 'markdown',
   markdown: 'markdown',
@@ -363,23 +391,37 @@ const SETTINGS = {
 const JOIN_MODES = { auto: 'Join instantly', ask: 'Ask host first' } as const
 const EXPORT_MODES = { all: 'Everyone', selected: 'Selected people', none: 'Host only' } as const
 
+/** The groups that have commands in this mode (solo has no chat, people or room group). */
+function availableGroups(solo: boolean): Group[] {
+  const used = new Set(availableCommands(solo).map((c) => c.group))
+  return GROUPS.filter((g) => used.has(g.id))
+}
+
 const commandCompleter: Completer = (_prefix, args) => {
+  const commands = availableCommands(isSolo())
   // `help tab ` → the tab subcommands.
-  const group = GROUPS.find((g) => g.keyword === args[0]?.toLowerCase())
+  const group = availableGroups(isSolo()).find((g) => g.keyword === args[0]?.toLowerCase())
   if (group && args.length === 1) {
-    return COMMANDS.filter((c) => c.name.startsWith(`${group.keyword ?? ''} `)).map((c) => ({
-      value: c.name.split(' ')[1] ?? '',
-      hint: c.summary,
-    }))
+    return commands
+      .filter((c) => c.name.startsWith(`${group.keyword ?? ''} `))
+      .map((c) => ({
+        value: c.name.split(' ')[1] ?? '',
+        hint: c.summary,
+      }))
   }
   if (args.length > 0) return []
   return [
-    ...GROUPS.map((g) => ({ value: g.keyword ?? g.id, hint: `${g.title} commands` })),
-    ...COMMANDS.filter((c) => !c.name.includes(' ')).map((c) => ({
-      value: c.name,
-      hint: c.summary,
+    ...availableGroups(isSolo()).map((g) => ({
+      value: g.keyword ?? g.id,
+      hint: `${g.title} commands`,
     })),
-    ...COMMANDS.flatMap((c) =>
+    ...commands
+      .filter((c) => !c.name.includes(' '))
+      .map((c) => ({
+        value: c.name,
+        hint: c.summary,
+      })),
+    ...commands.flatMap((c) =>
       (c.aliases ?? []).filter((a) => !a.includes(' ')).map((a) => ({ value: a, hint: c.summary })),
     ),
   ]
@@ -442,6 +484,13 @@ const COMMANDS: CommandDef[] = [
     group: 'general',
     summary: 'Show your name, role and device',
     run: ({ print }) => {
+      if (isSolo()) {
+        print.table([
+          [muted('Name'), bold(usePrefs.getState().displayName ?? 'Guest')],
+          [muted('Mode'), 'solo mode'],
+        ])
+        return
+      }
       const info = room()
       const me = members().find((m) => m.memberId === info.you)
       print.table([
@@ -468,7 +517,9 @@ const COMMANDS: CommandDef[] = [
       if (!parsed.success) {
         throw new CommandError(`a name must be 1 to ${String(LIMITS.maxNameLength)} characters`)
       }
-      renameMe(parsed.data)
+      // Solo has no room to tell: the name is only kept here.
+      if (isSolo()) usePrefs.getState().setDisplayName(parsed.data)
+      else renameMe(parsed.data)
       print.success(`You're now ${parsed.data}`)
     },
   },
@@ -550,9 +601,11 @@ const COMMANDS: CommandDef[] = [
     details: ['The language follows the extension: main.py is Python. Everyone sees the new tab.'],
     examples: ['tab new', 'touch main.py', 'tab new notes --lang markdown'],
     run: async ({ print, args, flags, signal }) => {
-      room()
+      const { you } = actor()
       if (!canCreateTab()) {
-        throw new CommandError(`a room can have at most ${String(LIMITS.maxTabs)} tabs`)
+        throw new CommandError(
+          `${isSolo() ? 'you' : 'a room'} can have at most ${String(LIMITS.maxTabs)} tabs`,
+        )
       }
       requireOnline()
       let title: string | undefined
@@ -575,7 +628,7 @@ const COMMANDS: CommandDef[] = [
       const before = new Set(tabs().map((t) => t.id))
       createTab({ ...(title !== undefined ? { title } : {}), ...(language ? { language } : {}) })
       const created = await waitFor(
-        () => tabs().find((t) => !before.has(t.id) && t.ownerId === room().you),
+        () => tabs().find((t) => !before.has(t.id) && t.ownerId === you),
         signal,
       )
       if (!created) {
@@ -601,8 +654,8 @@ const COMMANDS: CommandDef[] = [
       const [a = '', b] = args
       const tab = b === undefined ? findTab(undefined) : findTab(a)
       const next = b ?? a
-      const info = room()
-      if (!tabPermissions(tab, info.you, info.hostMemberId).canRename) {
+      const { you, hostMemberId } = actor()
+      if (!tabPermissions(tab, you, hostMemberId).canRename) {
         throw new CommandError(
           `${tab.title} is locked by ${memberName(tab.lockedBy ?? tab.ownerId)}`,
         )
@@ -617,6 +670,14 @@ const COMMANDS: CommandDef[] = [
         return
       }
       requireOnline()
+      if (isSolo()) {
+        // Nothing but this device checks the name, so check it as the new-file box does.
+        const error = newFileNameError(
+          parsed.data,
+          tabs().filter((t) => t.id !== tab.id),
+        )
+        if (error !== null) throw new CommandError(error)
+      }
       const old = tab.title
       renameTab(tab, parsed.data)
       const done = await waitFor(
@@ -631,17 +692,19 @@ const COMMANDS: CommandDef[] = [
     name: 'tab close',
     aliases: ['rm'],
     group: 'tabs',
-    summary: 'Close a tab for everyone',
+    summary: 'Close a tab',
     args: [{ name: 'tab', optional: true, complete: tabCompleter }],
     flags: [{ name: 'yes', short: 'y', summary: "Don't ask to confirm" }],
+    details: ['In a room the tab is closed for everyone.'],
     run: async ({ print, args, flags, confirm, signal }) => {
       const tab = findTab(args[0])
-      const info = room()
-      if (!tabPermissions(tab, info.you, info.hostMemberId).canClose) {
+      const { you, hostMemberId } = actor()
+      if (!tabPermissions(tab, you, hostMemberId).canClose) {
         throw new CommandError(`only ${memberName(tab.ownerId)} or the host can close ${tab.title}`)
       }
       requireOnline()
-      if (flags.yes !== true && !(await confirm([`Close ${tab.title} for everyone?`]))) {
+      const question = isSolo() ? `Close ${tab.title}?` : `Close ${tab.title} for everyone?`
+      if (flags.yes !== true && !(await confirm([question]))) {
         print.line(muted('Kept it open.'))
         return
       }
@@ -700,8 +763,8 @@ const COMMANDS: CommandDef[] = [
         return
       }
       const lang = parseLanguage(langWord)
-      const info = room()
-      if (!tabPermissions(tab, info.you, info.hostMemberId).canEdit) {
+      const { you, hostMemberId } = actor()
+      if (!tabPermissions(tab, you, hostMemberId).canEdit) {
         throw new CommandError(
           `${tab.title} is locked by ${memberName(tab.lockedBy ?? tab.ownerId)}`,
         )
@@ -727,6 +790,7 @@ const COMMANDS: CommandDef[] = [
     aliases: [verb],
     group: 'tabs',
     summary: verb === 'lock' ? 'Make your tab read-only for others' : 'Let others edit a tab again',
+    roomOnly: true,
     args: [{ name: 'tab', optional: true, complete: tabCompleter }],
     flags: [
       { name: 'all', short: 'a', summary: `${verb === 'lock' ? 'Lock' : 'Unlock'} all your tabs` },
@@ -899,6 +963,7 @@ const COMMANDS: CommandDef[] = [
     aliases: ['chat send'],
     group: 'chat',
     summary: 'Send a chat message',
+    roomOnly: true,
     raw: true,
     args: [{ name: 'message', rest: true }],
     details: ['Everything after the command is sent as typed, Markdown included.'],
@@ -920,6 +985,7 @@ const COMMANDS: CommandDef[] = [
     aliases: ['messages'],
     group: 'chat',
     summary: 'Show the latest messages',
+    roomOnly: true,
     args: [{ name: 'count', optional: true }],
     examples: ['chat log', 'chat log 50'],
     run: ({ print, args }) => {
@@ -943,6 +1009,7 @@ const COMMANDS: CommandDef[] = [
     aliases: ['tail'],
     group: 'chat',
     summary: 'Follow the chat live until Ctrl+C',
+    roomOnly: true,
     run: async ({ print, signal }) => {
       const you = room().you
       const seen = new Set(
@@ -971,6 +1038,7 @@ const COMMANDS: CommandDef[] = [
     name: 'chat copy',
     group: 'chat',
     summary: 'Copy the last message',
+    roomOnly: true,
     run: () => {
       copyLastMessage()
     },
@@ -980,6 +1048,7 @@ const COMMANDS: CommandDef[] = [
     aliases: ['autocopy'],
     group: 'chat',
     summary: "Copy others' new messages automatically",
+    roomOnly: true,
     usage: '[on|off]',
     args: [
       {
@@ -1007,6 +1076,7 @@ const COMMANDS: CommandDef[] = [
     aliases: ['who', 'users'],
     group: 'people',
     summary: "List who's in the room",
+    roomOnly: true,
     run: ({ print }) => {
       const info = room()
       const host = info.viewerRole === 'host'
@@ -1039,6 +1109,7 @@ const COMMANDS: CommandDef[] = [
     aliases: ['requests'],
     group: 'people',
     summary: 'List people waiting to join',
+    roomOnly: true,
     hostOnly: true,
     run: ({ print }) => {
       const requests = useRoom.getState().joinRequests
@@ -1069,6 +1140,7 @@ const COMMANDS: CommandDef[] = [
     aliases: [verb],
     group: 'people',
     summary: verb === 'approve' ? 'Let a waiting person in' : 'Turn a join request down',
+    roomOnly: true,
     hostOnly: true,
     args: [{ name: 'person|all', complete: requestCompleter }],
     examples: [`${verb} 1`, `${verb} all`],
@@ -1090,6 +1162,7 @@ const COMMANDS: CommandDef[] = [
     aliases: ['kick'],
     group: 'people',
     summary: 'Remove someone from the room',
+    roomOnly: true,
     hostOnly: true,
     args: [{ name: 'person', complete: memberCompleter(true) }],
     flags: [
@@ -1122,6 +1195,7 @@ const COMMANDS: CommandDef[] = [
     aliases: ['make-host'],
     group: 'people',
     summary: 'Hand the host role to someone',
+    roomOnly: true,
     hostOnly: true,
     args: [{ name: 'person', complete: memberCompleter(true) }],
     flags: [{ name: 'yes', short: 'y', summary: "Don't ask to confirm" }],
@@ -1150,6 +1224,7 @@ const COMMANDS: CommandDef[] = [
     aliases: ['status'],
     group: 'room',
     summary: 'Show the room: code, host, people, settings',
+    roomOnly: true,
     run: ({ print }) => {
       const info = room()
       const all = members()
@@ -1183,6 +1258,7 @@ const COMMANDS: CommandDef[] = [
     name: `room ${what}`,
     group: 'room',
     summary: what === 'link' ? 'Copy the invite link' : 'Copy the room code',
+    roomOnly: true,
     run: async ({ print }) => {
       const info = room()
       const value = what === 'link' ? roomLink(info.code) : formatRoomCode(info.code)
@@ -1196,6 +1272,7 @@ const COMMANDS: CommandDef[] = [
     aliases: ['share', 'qr'],
     group: 'room',
     summary: 'Show the QR code and invite link',
+    roomOnly: true,
     run: () => {
       setShareOpen(true)
     },
@@ -1204,6 +1281,7 @@ const COMMANDS: CommandDef[] = [
     name: 'room set',
     group: 'room',
     summary: 'Change a room setting',
+    roomOnly: true,
     hostOnly: true,
     usage: '<max|join|export> <value>',
     args: [
@@ -1311,6 +1389,7 @@ const COMMANDS: CommandDef[] = [
     aliases: ['export'],
     group: 'room',
     summary: 'Download the room (chat and tabs)',
+    roomOnly: true,
     usage: '<md|zip|json>',
     args: [
       {
@@ -1335,6 +1414,7 @@ const COMMANDS: CommandDef[] = [
     aliases: ['leave', 'quit'],
     group: 'room',
     summary: 'Leave the room',
+    roomOnly: true,
     flags: [{ name: 'yes', short: 'y', summary: "Don't ask to confirm" }],
     run: async ({ navigate, print, flags, confirm }) => {
       if (flags.yes !== true && !(await confirm(['Leave this room?']))) {
@@ -1349,6 +1429,7 @@ const COMMANDS: CommandDef[] = [
     name: 'room delete',
     group: 'room',
     summary: 'End the room for everyone',
+    roomOnly: true,
     hostOnly: true,
     flags: [{ name: 'yes', short: 'y', summary: "Don't ask to confirm" }],
     details: ['Everyone is disconnected and the chat and tabs are gone for good.'],
@@ -1375,13 +1456,13 @@ const COMMANDS: CommandDef[] = [
     args: [
       {
         name: 'view',
-        complete: () => SIDE_VIEWS.map((value) => ({ value })),
+        complete: () => sideViews().map((value) => ({ value })),
       },
     ],
     run: ({ args }) => {
       const view = (args[0] ?? '').toLowerCase()
-      if (!SIDE_VIEWS.includes(view as SideView)) {
-        throw new CommandError("the view must be 'explorer', 'people' or 'settings'")
+      if (!sideViews().includes(view as SideView)) {
+        throw new CommandError(`the view must be ${oneOf(sideViews())}`)
       }
       shell.showView(view as SideView)
     },
@@ -1391,13 +1472,15 @@ const COMMANDS: CommandDef[] = [
     group: 'view',
     summary: 'Show or hide a panel',
     usage: '<sidebar|chat|terminal>',
-    args: [{ name: 'panel', complete: () => TOGGLES.map((value) => ({ value })) }],
+    args: [{ name: 'panel', complete: () => toggles().map((value) => ({ value })) }],
     run: ({ args }) => {
       const panel = (args[0] ?? '').toLowerCase()
+      if (!toggles().includes(panel)) {
+        throw new CommandError(`the panel must be ${oneOf(toggles())}`)
+      }
       if (panel === 'sidebar') shell.toggleSideBar()
       else if (panel === 'chat') shell.toggleChat()
-      else if (panel === 'terminal') shell.toggleTerminal(false)
-      else throw new CommandError("the panel must be 'sidebar', 'chat' or 'terminal'")
+      else shell.toggleTerminal(false)
     },
   },
   {
@@ -1405,10 +1488,15 @@ const COMMANDS: CommandDef[] = [
     group: 'view',
     summary: 'Move the cursor to the editor or the chat',
     usage: '<editor|chat>',
-    args: [{ name: 'target', complete: () => [{ value: 'editor' }, { value: 'chat' }] }],
+    args: [
+      {
+        name: 'target',
+        complete: () => [{ value: 'editor' }, ...(isSolo() ? [] : [{ value: 'chat' }])],
+      },
+    ],
     run: ({ args }) => {
       const target = (args[0] ?? '').toLowerCase()
-      if (target === 'chat') {
+      if (target === 'chat' && !isSolo()) {
         shell.focusChat()
       } else if (target === 'editor') {
         const editor = getActiveEditor()
@@ -1417,7 +1505,7 @@ const COMMANDS: CommandDef[] = [
           editor.focus()
         }, 0)
       } else {
-        throw new CommandError("say 'editor' or 'chat'")
+        throw new CommandError(isSolo() ? "say 'editor'" : "say 'editor' or 'chat'")
       }
     },
   },
@@ -1465,11 +1553,15 @@ const COMMANDS: CommandDef[] = [
       print.table([
         row(shortcutLabel('toggleTerminal', mac), 'Show or hide the terminal'),
         row(`${shortcutLabel('palette', mac)}  or  F1`, 'Command palette'),
-        row(shortcutLabel('focusChat', mac), 'Focus the chat'),
-        row(
-          `${shortcutLabel('copyLastMessage', mac)}  or  ${mac ? '⌥⇧C' : 'Alt+Shift+C'}`,
-          'Copy the last message',
-        ),
+        ...(isSolo()
+          ? []
+          : [
+              row(shortcutLabel('focusChat', mac), 'Focus the chat'),
+              row(
+                `${shortcutLabel('copyLastMessage', mac)}  or  ${mac ? '⌥⇧C' : 'Alt+Shift+C'}`,
+                'Copy the last message',
+              ),
+            ]),
         row(shortcutLabel('switchTab', mac), 'Switch to tab 1–9'),
         row(shortcutLabel('toggleWordWrap', mac), 'Turn word wrap on or off in the editor'),
       ])
@@ -1495,7 +1587,24 @@ const COMMANDS: CommandDef[] = [
   ...TERMINAL_COMMANDS,
 ]
 
+/** The commands that work in this mode: in solo, those that need a room are left out. */
+export function availableCommands(solo: boolean): CommandDef[] {
+  return solo ? COMMANDS.filter((c) => c.roomOnly !== true) : COMMANDS
+}
+
+/** Every command, so that a room-only one can still be recognised (and refused) in solo. */
 export const REGISTRY: Registry = { commands: COMMANDS, groups: GROUPS }
+
+/** What help and completion offer right now. */
+export function currentRegistry(): Registry {
+  const solo = isSolo()
+  return { commands: availableCommands(solo), groups: availableGroups(solo) }
+}
+
+/** The groups of room-only commands: typing one alone in solo is refused like its commands. */
+export function isRoomOnlyGroup(id: GroupId): boolean {
+  return !availableGroups(true).some((g) => g.id === id)
+}
 
 // ---------------------------------------------------------------------------
 // Help
@@ -1507,24 +1616,26 @@ export const REGISTRY: Registry = { commands: COMMANDS, groups: GROUPS }
  */
 function helpRows(group: GroupId): Cell[][] {
   const host = isHost()
-  return COMMANDS.filter((c) => c.group === group).map((c): Cell[] => {
-    const usage = usageLine(c)
-      .slice(c.name.length)
-      .replace(/\s*\[--[^\]]*\]/g, '')
-      .trim()
-    const aliases = c.aliases ?? []
-    return [
-      [
-        { text: c.name, tone: 'cyan', fill: `${c.name} `, title: `Type ${c.name}` },
-        ...(usage !== '' ? [' ', muted(usage)] : []),
-      ],
-      [
-        c.hostOnly === true && !host ? muted(c.summary) : c.summary,
-        ...(c.hostOnly === true ? [' ', { text: 'host', tone: 'yellow' } satisfies Seg] : []),
-        ...(aliases.length > 0 ? [muted(`  · ${aliases.join(', ')}`)] : []),
-      ],
-    ]
-  })
+  return availableCommands(isSolo())
+    .filter((c) => c.group === group)
+    .map((c): Cell[] => {
+      const usage = usageLine(c)
+        .slice(c.name.length)
+        .replace(/\s*\[--[^\]]*\]/g, '')
+        .trim()
+      const aliases = c.aliases ?? []
+      return [
+        [
+          { text: c.name, tone: 'cyan', fill: `${c.name} `, title: `Type ${c.name}` },
+          ...(usage !== '' ? [' ', muted(usage)] : []),
+        ],
+        [
+          c.hostOnly === true && !host ? muted(c.summary) : c.summary,
+          ...(c.hostOnly === true ? [' ', { text: 'host', tone: 'yellow' } satisfies Seg] : []),
+          ...(aliases.length > 0 ? [muted(`  · ${aliases.join(', ')}`)] : []),
+        ],
+      ]
+    })
 }
 
 /** `tab` alone: the group's commands. */
@@ -1536,11 +1647,17 @@ export function groupHelp(print: Printer, id: GroupId): void {
 }
 
 function help(print: Printer, words: string[]): void {
+  const { commands, groups } = currentRegistry()
   if (words.length === 0) {
-    print.line(bold('Codehop terminal'), muted('  drive the room from the keyboard'))
+    print.line(
+      bold('Codehop terminal'),
+      muted(
+        isSolo() ? '  drive your tabs from the keyboard' : '  drive the room from the keyboard',
+      ),
+    )
     print.blank()
     const rows: Cell[][] = []
-    for (const g of GROUPS) {
+    for (const g of groups) {
       if (rows.length > 0) rows.push([''])
       rows.push([{ text: g.title.toUpperCase(), tone: 'bold' }])
       rows.push(...helpRows(g.id))
@@ -1557,12 +1674,12 @@ function help(print: Printer, words: string[]): void {
     return
   }
   const query = words.join(' ').toLowerCase()
-  const group = GROUPS.find(
+  const group = groups.find(
     (g) => g.keyword === query || g.id === query || g.title.toLowerCase() === query,
   )
   const command =
-    COMMANDS.find((c) => c.name === query) ??
-    COMMANDS.find((c) => (c.aliases ?? []).includes(query))
+    commands.find((c) => c.name === query) ??
+    commands.find((c) => (c.aliases ?? []).includes(query))
   if (!command && group) {
     groupHelp(print, group.id)
     return

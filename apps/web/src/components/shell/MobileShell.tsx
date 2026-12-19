@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { useNavigate } from 'react-router'
 import { ChatPanel } from '@/components/chat/ChatPanel'
 import { Codicon } from '@/components/Codicon'
 import { EditorArea } from '@/components/editor/EditorArea'
@@ -19,6 +20,7 @@ import {
   shell,
   type MobileView,
 } from '@/store/ui'
+import { isSolo, useWorkspace } from '@/store/workspace'
 import { ExplorerView } from './ExplorerView'
 import { PeopleView } from './PeopleView'
 import { RoomStatusBar } from './RoomStatusBar'
@@ -140,19 +142,24 @@ function MoreView() {
   const theme = usePrefs((s) => s.theme)
   const toggleTheme = usePrefs((s) => s.toggleTheme)
   const installed = useInstall((s) => s.installed)
+  const solo = useWorkspace((s) => s.mode === 'solo')
+  const navigate = useNavigate()
   return (
     <div className="bg-sidebar h-full overflow-y-auto pb-4" data-testid="mobile-more">
       <ExplorerView />
       <div className="border-border mt-2 border-t pt-2">
-        <MoreRow
-          icon="live-share"
-          testId="more-share"
-          onClick={() => {
-            setShareOpen(true)
-          }}
-        >
-          Share (QR code and link)
-        </MoreRow>
+        {/* Solo gets its own Share (as a room) later. */}
+        {!solo && (
+          <MoreRow
+            icon="live-share"
+            testId="more-share"
+            onClick={() => {
+              setShareOpen(true)
+            }}
+          >
+            Share (QR code and link)
+          </MoreRow>
+        )}
         {exportAllowed && (
           <>
             {EXPORT_FORMATS.map(({ format, label, icon }) => (
@@ -186,14 +193,26 @@ function MoreView() {
         <MoreRow icon="color-mode" onClick={toggleTheme}>
           Switch to {theme === 'dark' ? 'light' : 'dark'} theme
         </MoreRow>
-        <MoreRow
-          icon="sign-out"
-          onClick={() => {
-            setLeaveConfirmOpen(true)
-          }}
-        >
-          Leave room
-        </MoreRow>
+        {solo ? (
+          <MoreRow
+            icon="close"
+            testId="more-close-solo"
+            onClick={() => {
+              void navigate('/')
+            }}
+          >
+            Close
+          </MoreRow>
+        ) : (
+          <MoreRow
+            icon="sign-out"
+            onClick={() => {
+              setLeaveConfirmOpen(true)
+            }}
+          >
+            Leave room
+          </MoreRow>
+        )}
       </div>
       <div className="border-border mt-2 border-t pt-3">
         <SettingsView />
@@ -210,21 +229,26 @@ export function MobileShell() {
   if (view === 'terminal' && !terminalLoaded) setTerminalLoaded(true)
   const unread = useUnreadChat(view === 'chat')
   const waiting = useRoom((s) => (s.info?.viewerRole === 'host' ? s.joinRequests.length : 0))
+  // Solo has no chat or People view.
+  const solo = useWorkspace((s) => s.mode === 'solo')
   useVisualViewportHeight()
 
   useEffect(
     () =>
       registerShell({
         toggleChat: () => {
+          if (isSolo()) return
           setView((v) => (v === 'chat' ? 'code' : 'chat'))
         },
         toggleSideBar: () => {
           setView((v) => (v === 'more' ? 'code' : 'more'))
         },
         showView: (side) => {
+          if (isSolo() && side === 'people') return
           setView(side === 'people' ? 'people' : 'more')
         },
         focusChat: () => {
+          if (isSolo()) return
           setView('chat')
           focusChatInput()
         },
@@ -264,13 +288,14 @@ export function MobileShell() {
     >
       <div className="min-h-0 flex-1">
         {pane('code', <EditorArea />)}
-        {pane('chat', <ChatPanel />)}
-        {pane(
-          'people',
-          <div className="bg-sidebar h-full overflow-y-auto">
-            <PeopleView />
-          </div>,
-        )}
+        {!solo && pane('chat', <ChatPanel />)}
+        {!solo &&
+          pane(
+            'people',
+            <div className="bg-sidebar h-full overflow-y-auto">
+              <PeopleView />
+            </div>,
+          )}
         {pane('more', <MoreView />)}
         {terminalLoaded &&
           pane(
@@ -299,26 +324,30 @@ export function MobileShell() {
             setView('code')
           }}
         />
-        <BarButton
-          icon="comment-discussion"
-          label="Chat"
-          view="chat"
-          active={view === 'chat'}
-          badge={unread}
-          onClick={() => {
-            setView('chat')
-          }}
-        />
-        <BarButton
-          icon="organization"
-          label="People"
-          view="people"
-          active={view === 'people'}
-          badge={waiting}
-          onClick={() => {
-            setView('people')
-          }}
-        />
+        {!solo && (
+          <>
+            <BarButton
+              icon="comment-discussion"
+              label="Chat"
+              view="chat"
+              active={view === 'chat'}
+              badge={unread}
+              onClick={() => {
+                setView('chat')
+              }}
+            />
+            <BarButton
+              icon="organization"
+              label="People"
+              view="people"
+              active={view === 'people'}
+              badge={waiting}
+              onClick={() => {
+                setView('people')
+              }}
+            />
+          </>
+        )}
         <BarButton
           icon="ellipsis"
           label="More"

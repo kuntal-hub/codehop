@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
 import { onlineCount } from '@/store/roomModel'
+import { useWorkspace } from '@/store/workspace'
 import { OnlinePeopleList } from './InviteSection'
 import { MemberRow } from './PeopleView'
 
@@ -88,6 +89,7 @@ export function ExplorerView() {
   const tabs = useTabs((s) => s.tabs)
   const activeId = useTabs((s) => s.activeId)
   const naming = useTabs((s) => s.newFileIn === 'explorer')
+  const solo = useWorkspace((s) => s.mode === 'solo')
   const ownerName = (id: string) => members.find((m) => m.memberId === id)?.name ?? 'someone'
   return (
     <div className="group/explorer flex flex-col">
@@ -134,15 +136,19 @@ export function ExplorerView() {
           )}
         </ul>
       )}
-      <SectionHeader>People ({onlineCount(members)})</SectionHeader>
-      <ul>
-        {members
-          .filter((m) => m.online)
-          .map((m) => (
-            <MemberRow key={m.memberId} member={m} compact />
-          ))}
-      </ul>
-      <OnlinePeopleSection />
+      {!solo && (
+        <>
+          <SectionHeader>People ({onlineCount(members)})</SectionHeader>
+          <ul>
+            {members
+              .filter((m) => m.online)
+              .map((m) => (
+                <MemberRow key={m.memberId} member={m} compact />
+              ))}
+          </ul>
+          <OnlinePeopleSection />
+        </>
+      )}
     </div>
   )
 }

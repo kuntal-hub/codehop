@@ -1,5 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
-import { editorText, newTab, pickFiles, startSolo, typeInEditor, waitForEditor } from './helpers'
+import {
+  editorText,
+  newTab,
+  pickFiles,
+  setName,
+  startSolo,
+  typeInEditor,
+  waitForEditor,
+} from './helpers'
 
 /** The empty editor (no tabs open). */
 function emptyEditor(page: Page) {
@@ -77,4 +85,108 @@ test('open files works in solo', async ({ page }) => {
   const toasts = page.getByRole('region', { name: /Notifications/ })
   await expect(toasts).toContainText('Opened 1 file')
   await expect(toasts).not.toContainText("You're offline")
+})
+
+test('solo shows only what works alone', async ({ page }) => {
+  await startSolo(page)
+  await newTab(page, 'main.py')
+
+  // No people, no chat, no locks.
+  await expect(page.getByTestId('activity-explorer')).toBeVisible()
+  await expect(page.getByTestId('activity-people')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Show chat' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Hide chat' })).toHaveCount(0)
+  await expect(page.getByRole('complementary', { name: 'Chat' })).toHaveCount(0)
+  await expect(page.getByTestId('tab-lock')).toHaveCount(0)
+  await expect(page.getByTestId('activity-leave')).toHaveCount(0)
+  await expect(page.getByTestId('activity-close-solo')).toBeVisible()
+  await expect(page.getByTestId('explorer-online-people')).toHaveCount(0)
+
+  // The status bar says where the tabs are kept, not who is in the room.
+  await expect(page.getByTestId('status-solo')).toContainText('Solo · saved on this device')
+  await expect(page.getByTestId('status-room-code')).toHaveCount(0)
+  await expect(page.getByTestId('status-members')).toHaveCount(0)
+
+  // Settings: no presence switch and no room section.
+  await page.getByTestId('activity-settings').click()
+  await expect(page.getByTestId('editor-settings')).toBeVisible()
+  await expect(page.getByText('Appear offline')).toHaveCount(0)
+  await expect(page.getByTestId('setting-autocopy')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Room' })).toHaveCount(0)
+
+  // The terminal refuses what needs a room.
+  await page.keyboard.press('Control+Backquote')
+  const input = page
+    .locator('[data-testid=terminal-pane][data-active]')
+    .getByTestId('terminal-input')
+  await expect(input).toBeFocused()
+  await input.fill('say hi')
+  await input.press('Enter')
+  await expect(page.getByTestId('terminal-output')).toContainText(
+    "say: needs a room (you're in solo mode)",
+  )
+  await expect(page.getByTestId('terminal-prompt').last()).toContainText('@solo')
+
+  // The palette has no chat command.
+  await page.keyboard.press('F1')
+  await page.getByTestId('palette-input').fill('chat')
+  await expect(page.getByTestId('palette-list').getByRole('option', { name: /chat/i })).toHaveCount(
+    0,
+  )
+  await page.getByTestId('palette-input').fill('')
+  await expect(page.getByTestId('palette-list').getByRole('option', { name: /Lock/ })).toHaveCount(
+    0,
+  )
+})
+
+test('a room after solo has its room features back', async ({ page }) => {
+  await startSolo(page)
+  await page.getByTestId('activity-close-solo').click()
+  await expect(page).toHaveURL('/')
+  await expect(page.getByTestId('connection')).toHaveText('Connected')
+  await setName(page, 'Ana')
+  await page.getByRole('button', { name: 'Create room' }).click()
+  await expect(page).toHaveURL(/\/room\/[0-9A-HJKMNP-TV-Z]{6}$/)
+
+  await expect(page.getByTestId('chat-input')).toBeVisible()
+  await expect(page.getByTestId('activity-people')).toBeVisible()
+  await expect(page.getByTestId('status-room-code')).toBeVisible()
+})
+
+test('solo wording has no room in it', async ({ page }) => {
+  await startSolo(page)
+  await page.keyboard.press('Control+Backquote')
+  const pane = page.locator('[data-testid=terminal-pane][data-active]')
+  const input = pane.getByTestId('terminal-input')
+  const output = pane.getByTestId('terminal-output')
+  const run = async (line: string) => {
+    await input.fill(line)
+    await input.press('Enter')
+  }
+
+  // Terminal tab commands act on this device at once.
+  await run('whoami')
+  await expect(output).toContainText('solo mode')
+  await run('touch a.py')
+  await expect(output).toContainText('Created a.py (Python)')
+  await run('help')
+  await expect(output).toContainText('TABS')
+  await expect(output).not.toContainText('PEOPLE')
+  await expect(output).not.toContainText('tab lock')
+
+  // Closing asks without "for everyone".
+  await run('rm a.py')
+  await expect(pane.getByTestId('terminal-question')).toContainText('Close a.py?')
+  await expect(pane.getByTestId('terminal-question')).not.toContainText('everyone')
+  await input.fill('y')
+  await input.press('Enter')
+  await expect(output).toContainText('Closed a.py')
+
+  // The tab limit does not talk about a room.
+  for (let i = 1; i <= 10; i++) await run(`touch t${String(i)}.txt`)
+  await expect(page.getByTestId('editor-tab')).toHaveCount(10)
+  await page.keyboard.press('Control+o')
+  const toasts = page.getByRole('region', { name: /Notifications/ })
+  await expect(toasts).toContainText('You can have at most 10 tabs.')
+  await expect(toasts).not.toContainText('room')
 })
