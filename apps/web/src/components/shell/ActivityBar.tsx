@@ -117,17 +117,15 @@ export function ActivityBar({
           badge={terminalCount > 1 ? terminalCount : 0}
           onClick={onToggleTerminal}
         />
-        {/* Solo gets its own Share (as a room) later. */}
-        {!solo && (
-          <ActivityButton
-            icon="live-share"
-            label="Share (QR code and link)"
-            testId="activity-share"
-            onClick={() => {
-              setShareOpen(true)
-            }}
-          />
-        )}
+        {/* In solo, Share makes a new room from the solo tabs. */}
+        <ActivityButton
+          icon="live-share"
+          label={solo ? 'Share as room' : 'Share (QR code and link)'}
+          testId="activity-share"
+          onClick={() => {
+            setShareOpen(true)
+          }}
+        />
         <ExportMenu />
       </div>
       <div className="flex flex-col">

@@ -154,18 +154,15 @@ function MoreView() {
     <div className="bg-sidebar h-full overflow-y-auto pb-4" data-testid="mobile-more">
       <ExplorerView />
       <div className="border-border mt-2 border-t pt-2">
-        {/* Solo gets its own Share (as a room) later. */}
-        {!solo && (
-          <MoreRow
-            icon="live-share"
-            testId="more-share"
-            onClick={() => {
-              setShareOpen(true)
-            }}
-          >
-            Share (QR code and link)
-          </MoreRow>
-        )}
+        <MoreRow
+          icon="live-share"
+          testId="more-share"
+          onClick={() => {
+            setShareOpen(true)
+          }}
+        >
+          {solo ? 'Share as room' : 'Share (QR code and link)'}
+        </MoreRow>
         {exportAllowed && (
           <>
             {solo

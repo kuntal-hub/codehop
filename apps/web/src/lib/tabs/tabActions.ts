@@ -133,9 +133,13 @@ function onRejected(tabId: string, reason: RejectReason): void {
 
 // ---------------------------------------------------------------------------
 // Server events
+//
+// While the solo workspace is open, the tab list is the solo one (and is saved on this device):
+// a room still joined in the background must not change it, so its tab events are ignored.
 // ---------------------------------------------------------------------------
 
 export function onTabsJoined(state: RoomView): void {
+  if (isSolo()) return
   const { activeId } = useTabs.getState()
   // Tab ids are unique across rooms, so this keeps the active tab only on a rejoin of the same room.
   const keep = state.tabs.some((t) => t.id === activeId)
@@ -144,6 +148,7 @@ export function onTabsJoined(state: RoomView): void {
 }
 
 export function onTabCreated(tab: TabMeta): void {
+  if (isSolo()) return
   useTabs.setState((s) => ({
     tabs: upsertTab(s.tabs, tab),
     activeId: pendingCreates.delete(tab.id) || s.activeId === null ? tab.id : s.activeId,
@@ -153,10 +158,12 @@ export function onTabCreated(tab: TabMeta): void {
 }
 
 export function onTabUpdated(tab: TabMeta): void {
+  if (isSolo()) return
   useTabs.setState((s) => ({ tabs: upsertTab(s.tabs, tab) }))
 }
 
 export function onTabClosed(id: string): void {
+  if (isSolo()) return
   useTabs.setState((s) => ({
     tabs: s.tabs.filter((t) => t.id !== id),
     activeId: neighbourAfterClose(s.tabs, id, s.activeId),
@@ -168,7 +175,7 @@ export function resetTabs(): void {
   pendingCreates.clear()
   focusOnCreate.clear()
   pendingFills.clear()
-  useTabs.setState({ tabs: [], activeId: null, newFileIn: null })
+  if (!isSolo()) useTabs.setState({ tabs: [], activeId: null, newFileIn: null })
   collab?.leave()
 }
 
@@ -306,6 +313,8 @@ export function createTab(
  * to 1 MB) is typed into the tab's document once it is synced.
  */
 export function importTab(title: string, language: TabLanguage, content: string): void {
+  // Filling a room just created: never the solo workspace (Share leaves it before this runs).
+  if (isSolo()) return
   const parsed = tabTitleSchema.safeParse(title)
   const safeTitle = parsed.success ? parsed.data : nextUntitled(useTabs.getState().tabs)
   sendTabCreate(ulid(), safeTitle, language, content)

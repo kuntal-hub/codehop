@@ -1,7 +1,17 @@
+import {
+  DEFAULT_ROOM_SETTINGS,
+  EXPORT_SCHEMA_VERSION,
+  LIMITS,
+  utf8ByteLength,
+  type RoomExport,
+} from '@codehop/shared'
 import { toast } from 'sonner'
+import { useConnection } from '@/store/connection'
+import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
-import { useWorkspace } from '@/store/workspace'
-import { loadSoloDocs } from '../tabs/tabActions'
+import { isSolo, useWorkspace } from '@/store/workspace'
+import { createRoom, leaveRoom, startSession } from '../session'
+import { loadSoloDocs, tabText } from '../tabs/tabActions'
 import type { SoloDocs } from './soloDocs'
 import { acquireSoloLock, releaseSoloLock } from './soloLock'
 import { clearSoloMeta, loadSoloMeta, saveSoloMeta, type SoloMeta } from './soloMeta'
@@ -49,6 +59,10 @@ function askForPersistentStorage(): void {
  * (`leaveSolo`) and then calls `onLost`. Rejects when the device's storage can't be read.
  */
 export async function enterSolo(onLost: () => void = () => undefined): Promise<'ok' | 'busy'> {
+  // A room still joined (e.g. back here from a room through history) would keep sending its tab
+  // events: leave it, so nothing of it can reach the solo tab list. No room, no server contact.
+  const { info, intent } = useRoom.getState()
+  if (info !== null || intent !== null) leaveRoom()
   const gen = ++generation
   const lock = await acquireSoloLock(() => {
     // Only the session this lock was taken for: a later one has its own.
@@ -82,7 +96,8 @@ export async function enterSolo(onLost: () => void = () => undefined): Promise<'
 
 /**
  * Closes the solo workspace (what is stored stays) and goes back to room mode. The workspace is
- * released for other browser tabs once the last tab-list save has finished.
+ * released for other browser tabs once the last tab-list save has finished. Calling it again once
+ * left changes nothing: the tab list may belong to a room by then (after Share).
  */
 export function leaveSolo(): void {
   generation++
@@ -90,8 +105,10 @@ export function leaveSolo(): void {
   stopSaving = null
   // Destroys the docs at once: no edit is written after this (earlier ones are already queued).
   soloDocs?.closeAll()
-  useTabs.setState({ tabs: [], activeId: null, newFileIn: null })
-  useWorkspace.setState({ mode: 'room' })
+  if (isSolo()) {
+    useTabs.setState({ tabs: [], activeId: null, newFileIn: null })
+    useWorkspace.setState({ mode: 'room' })
+  }
   releaseSoloLock(saving)
 }
 
@@ -145,4 +162,94 @@ export async function discardSolo(): Promise<void> {
 export async function soloTabCount(): Promise<number> {
   await saving
   return (await loadSoloMeta()).tabs.length
+}
+
+// ---------------------------------------------------------------------------
+// Share as room
+// ---------------------------------------------------------------------------
+
+/** How long Share waits for the server before saying it can't be reached. */
+const SHARE_CONNECT_TIMEOUT_MS = 10_000
+const OFFLINE_MESSAGE = "Can't reach the server. Try again when you're online."
+
+/** Why these tabs can't go into a room (the first tab over 1 MB), or null when they can. */
+export function soloShareCheck(tabs: readonly { title: string; content: string }[]): string | null {
+  const big = tabs.find((t) => utf8ByteLength(t.content) > LIMITS.maxTabBytes)
+  return big ? `${big.title} is larger than 1 MB; rooms can't hold it.` : null
+}
+
+/** The solo tabs as an export to create a room from (tabs only, Create room's defaults). */
+export function soloRoomExport(now: number = Date.now()): RoomExport {
+  return {
+    schemaVersion: EXPORT_SCHEMA_VERSION,
+    // Never shown: the new room gets its own code.
+    roomCode: '000000',
+    exportedAt: new Date(now).toISOString(),
+    settings: DEFAULT_ROOM_SETTINGS,
+    participants: [],
+    messages: [],
+    tabs: useTabs.getState().tabs.map((t) => ({
+      title: t.title,
+      language: t.language,
+      content: tabText(t.id),
+    })),
+  }
+}
+
+/** Starts the session and waits up to `ms` for the server: whether it was reached. */
+function connect(ms: number): Promise<boolean> {
+  startSession()
+  return new Promise((resolve) => {
+    if (useConnection.getState().status === 'connected') {
+      resolve(true)
+      return
+    }
+    const timer = setTimeout(() => {
+      stop()
+      resolve(false)
+    }, ms)
+    const stop = useConnection.subscribe((s) => {
+      if (s.status !== 'connected') return
+      clearTimeout(timer)
+      stop()
+      resolve(true)
+    })
+  })
+}
+
+/** A failed share says why in `message`; null when there is nothing to say (solo was left). */
+export type ShareResult = { ok: true; code: string } | { ok: false; message: string | null }
+
+/**
+ * Share as room: creates a new room holding a copy of the solo tabs. The solo workspace stays as
+ * it is on this device. Nothing changes when a tab is too large or the server can't be reached.
+ *
+ * Order matters, so that nothing of the room is saved as the solo workspace: the moment the room
+ * is joined, and before its tabs fill the tab list (`room:joined` sets the room first), this
+ * leaves solo: the tab-list saver stops, the solo documents close and the mode is `room`. Then
+ * `onJoined` runs (still before the room's tabs arrive, so the caller can close the dialog and go
+ * to the room in the same update), and the import job fills the room.
+ */
+export async function shareSoloAsRoom(onJoined: (code: string) => void): Promise<ShareResult> {
+  const data = soloRoomExport()
+  const refusal = soloShareCheck(data.tabs)
+  if (refusal !== null) return { ok: false, message: refusal }
+  const gen = generation
+  if (!(await connect(SHARE_CONNECT_TIMEOUT_MS))) return { ok: false, message: OFFLINE_MESSAGE }
+  // Left meanwhile (taken over, or the page closed): there is nothing here to share any more.
+  if (gen !== generation || !isSolo()) return { ok: false, message: null }
+  createRoom(data.settings, { data, includeChat: false })
+  return new Promise((resolve) => {
+    const stop = useRoom.subscribe((s) => {
+      if (s.info) {
+        stop()
+        if (gen === generation) leaveSolo()
+        onJoined(s.info.code)
+        resolve({ ok: true, code: s.info.code })
+      } else if (s.error) {
+        stop()
+        resolve({ ok: false, message: s.error.message })
+      }
+    })
+  })
 }

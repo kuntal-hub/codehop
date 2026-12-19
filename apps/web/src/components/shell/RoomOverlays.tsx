@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { ShareDialog } from '@/components/share/ShareDialog'
+import { SoloShareDialog } from '@/components/share/SoloShareDialog'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { copyLastMessage } from '@/lib/chat/chatActions'
 import { leaveRoom } from '@/lib/session'
@@ -12,7 +13,7 @@ import { toggleWordWrap } from '@/store/editorPrefs'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
 import { setLeaveConfirmOpen, setPaletteOpen, setShareOpen, shell, useUi } from '@/store/ui'
-import { isSolo } from '@/store/workspace'
+import { isSolo, useWorkspace } from '@/store/workspace'
 
 const CommandPalette = lazy(() => import('@/components/palette/CommandPalette'))
 
@@ -109,6 +110,7 @@ function LeaveRoomDialog() {
 /** Dialogs and shortcuts shared by the desktop and mobile room layouts. */
 export function RoomOverlays() {
   const code = useRoom((s) => s.info?.code)
+  const solo = useWorkspace((s) => s.mode === 'solo')
   const shareOpen = useUi((s) => s.shareOpen)
   const paletteOpen = useUi((s) => s.paletteOpen)
   // The palette's code loads the first time it opens, then stays mounted.
@@ -127,8 +129,12 @@ export function RoomOverlays() {
 
   return (
     <>
-      {code !== undefined && (
-        <ShareDialog code={code} open={shareOpen} onOpenChange={setShareOpen} />
+      {solo ? (
+        <SoloShareDialog open={shareOpen} onOpenChange={setShareOpen} />
+      ) : (
+        code !== undefined && (
+          <ShareDialog code={code} open={shareOpen} onOpenChange={setShareOpen} />
+        )
       )}
       <LeaveRoomDialog />
       {paletteLoaded && (

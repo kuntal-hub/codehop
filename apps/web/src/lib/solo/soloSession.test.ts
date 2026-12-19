@@ -1,8 +1,18 @@
-import type { TabMeta } from '@codehop/shared'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { roomExportSchema, type RoomExport, type TabMeta } from '@codehop/shared'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useConnection } from '@/store/connection'
+import { EMPTY_ROOM, useRoom } from '@/store/room'
+import type { RoomInfo } from '@/store/roomModel'
 import { useTabs } from '@/store/tabs'
 import { useWorkspace } from '@/store/workspace'
-import { discardSolo, enterSolo, leaveSolo } from './soloSession'
+import {
+  discardSolo,
+  enterSolo,
+  leaveSolo,
+  shareSoloAsRoom,
+  soloRoomExport,
+  soloShareCheck,
+} from './soloSession'
 import type { SoloMeta } from './soloMeta'
 
 // What happens, in order: the session must stop writing before it lets the workspace go.
@@ -19,6 +29,10 @@ const h = vi.hoisted(() => ({
   clearDocsFails: false,
   cleared: [] as string[][],
   toastError: vi.fn(),
+  /** Each tab's text, by tab id. */
+  texts: new Map<string, string>(),
+  /** What `createRoom` was given. */
+  created: [] as { settings: unknown; job: { data: RoomExport; includeChat: boolean } }[],
 }))
 
 vi.mock('sonner', () => ({ toast: { error: h.toastError } }))
@@ -69,6 +83,20 @@ vi.mock('../tabs/tabActions', () => ({
         return h.clearDocsFails ? Promise.reject(new Error('idb')) : Promise.resolve()
       },
     }),
+  tabText: (id: string) => h.texts.get(id) ?? '',
+}))
+
+vi.mock('../session', () => ({
+  startSession: () => {
+    h.events.push('start session')
+  },
+  createRoom: (settings: unknown, job: { data: RoomExport; includeChat: boolean }) => {
+    h.events.push('create room')
+    h.created.push({ settings, job })
+  },
+  leaveRoom: () => {
+    h.events.push('leave room')
+  },
 }))
 
 const TAB: TabMeta = {
@@ -104,6 +132,15 @@ beforeEach(() => {
   h.clearDocsFails = false
   h.cleared.length = 0
   h.toastError.mockClear()
+  h.texts = new Map()
+  h.created.length = 0
+  useTabs.setState({ tabs: [], activeId: null, newFileIn: null })
+  useRoom.setState({ ...EMPTY_ROOM })
+  useConnection.setState({ status: 'connecting' })
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('soloSession and the one-tab lock', () => {
@@ -254,5 +291,191 @@ describe('soloSession and the one-tab lock', () => {
     expect(h.events).toEqual([])
     expect(useWorkspace.getState().mode).toBe('solo')
     expect(onLost).not.toHaveBeenCalled()
+  })
+})
+
+const ROOM_INFO: RoomInfo = {
+  code: 'K7Q4MX',
+  createdAt: 1,
+  hostMemberId: 'member-0000000001',
+  settings: { maxParticipants: 10, joinMode: 'auto', exportPolicy: { mode: 'all', allowed: [] } },
+  you: 'member-0000000001',
+  viewerRole: 'host',
+}
+
+describe('entering solo', () => {
+  it('leaves a room that is still joined, so its tabs cannot reach the solo list', async () => {
+    useRoom.setState({ info: ROOM_INFO })
+    await enterSolo()
+    expect(h.events[0]).toBe('leave room')
+  })
+
+  it('contacts no server when no room is joined', async () => {
+    await enterSolo()
+    expect(h.events).not.toContain('leave room')
+  })
+})
+
+describe('share as room', () => {
+  const B: TabMeta = {
+    ...TAB,
+    id: '01HZX0000000000000000000BB',
+    title: 'b.md',
+    language: 'markdown',
+  }
+
+  it('refuses the first tab over 1 MB, by UTF-8 bytes', () => {
+    expect(
+      soloShareCheck([
+        { title: 'a.ts', content: 'let a = 1' },
+        { title: 'big.log', content: 'x'.repeat(1024 * 1024 + 1) },
+        { title: 'huge.log', content: 'x'.repeat(2 * 1024 * 1024) },
+      ]),
+    ).toBe("big.log is larger than 1 MB; rooms can't hold it.")
+    // 2 bytes each in UTF-8: over 1 MB with fewer than 1 M characters.
+    expect(soloShareCheck([{ title: 'e.txt', content: 'é'.repeat(512 * 1024 + 1) }])).toBe(
+      "e.txt is larger than 1 MB; rooms can't hold it.",
+    )
+    expect(
+      soloShareCheck([
+        { title: 'a.ts', content: 'let a = 1' },
+        { title: 'full.txt', content: 'x'.repeat(1024 * 1024) },
+      ]),
+    ).toBeNull()
+    expect(soloShareCheck([])).toBeNull()
+  })
+
+  it('exports the tabs in order as a valid room export without chat', async () => {
+    await enterSolo()
+    useTabs.setState({ tabs: [TAB, B], activeId: B.id })
+    h.texts = new Map([
+      [TAB.id, 'let a = 1'],
+      [B.id, '# B'],
+    ])
+
+    const data = soloRoomExport(Date.UTC(2026, 11, 19))
+    expect(roomExportSchema.safeParse(data).success).toBe(true)
+    expect(data.tabs).toEqual([
+      { title: 'a.ts', language: 'typescript', content: 'let a = 1' },
+      { title: 'b.md', language: 'markdown', content: '# B' },
+    ])
+    expect(data.messages).toEqual([])
+    expect(data.exportedAt).toBe('2026-12-19T00:00:00.000Z')
+    expect(data.settings).toMatchObject({ maxParticipants: 10, joinMode: 'auto' })
+  })
+
+  it('leaves solo the moment the room is joined, before the room fills the tab list', async () => {
+    await enterSolo()
+    useTabs.setState({ tabs: [TAB, B], activeId: TAB.id })
+    h.texts = new Map([
+      [TAB.id, 'let a = 1'],
+      [B.id, '# B'],
+    ])
+    await vi.waitFor(() => expect(h.saves).toHaveLength(1))
+    h.saves[0]!.finish()
+    useConnection.setState({ status: 'connected' })
+    h.events.length = 0
+
+    const onJoined = vi.fn(() => {
+      h.events.push('joined')
+    })
+    const sharing = shareSoloAsRoom(onJoined)
+    await vi.waitFor(() => expect(h.created).toHaveLength(1))
+    expect(h.events).toEqual(['start session', 'create room'])
+    expect(h.created[0]!.job.includeChat).toBe(false)
+    expect(h.created[0]!.job.data.tabs.map((t) => t.content)).toEqual(['let a = 1', '# B'])
+    // Still solo while the server creates the room.
+    expect(useWorkspace.getState().mode).toBe('solo')
+
+    // The server answers: the room is joined, then its tabs arrive (as `room:joined` does).
+    let modeWhenJoined = ''
+    const unsubscribe = useRoom.subscribe((s) => {
+      if (s.info) modeWhenJoined = useWorkspace.getState().mode
+    })
+    useRoom.setState({ info: ROOM_INFO })
+    unsubscribe()
+    expect(modeWhenJoined).toBe('room')
+    expect(h.events).toEqual(['start session', 'create room', 'close docs', 'release', 'joined'])
+    expect(onJoined).toHaveBeenCalledWith('K7Q4MX')
+    const roomTab: TabMeta = { ...TAB, id: '01HZX0000000000000000000CC', ownerId: 'm' }
+    useTabs.setState({ tabs: [roomTab], activeId: roomTab.id })
+
+    expect(await sharing).toEqual({ ok: true, code: 'K7Q4MX' })
+    // The solo page unmounting afterwards leaves the room's tabs alone.
+    leaveSolo()
+    expect(useTabs.getState().tabs).toEqual([roomTab])
+    // Nothing of the room was saved as the solo tab list.
+    await new Promise((r) => setTimeout(r, 0))
+    expect(h.saves).toHaveLength(1)
+  })
+
+  it('refuses a tab over 1 MB without contacting the server', async () => {
+    await enterSolo()
+    useTabs.setState({ tabs: [TAB, B], activeId: TAB.id })
+    h.texts = new Map([[B.id, 'x'.repeat(1024 * 1024 + 1)]])
+    h.events.length = 0
+
+    expect(await shareSoloAsRoom(vi.fn())).toEqual({
+      ok: false,
+      message: "b.md is larger than 1 MB; rooms can't hold it.",
+    })
+    expect(h.events.filter((e) => e !== 'save')).toEqual([])
+    expect(useWorkspace.getState().mode).toBe('solo')
+  })
+
+  it('gives up after 10 s without a connection, and nothing changes', async () => {
+    await enterSolo()
+    useTabs.setState({ tabs: [TAB], activeId: TAB.id })
+    vi.useFakeTimers()
+    h.events.length = 0
+
+    const sharing = shareSoloAsRoom(vi.fn())
+    await vi.advanceTimersByTimeAsync(9_000)
+    expect(h.created).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(await sharing).toEqual({
+      ok: false,
+      message: "Can't reach the server. Try again when you're online.",
+    })
+    expect(h.events.filter((e) => e !== 'save')).toEqual(['start session'])
+    expect(useWorkspace.getState().mode).toBe('solo')
+    expect(useTabs.getState().tabs).toEqual([TAB])
+  })
+
+  it('creates the room once connected', async () => {
+    await enterSolo()
+    useTabs.setState({ tabs: [TAB], activeId: TAB.id })
+    vi.useFakeTimers()
+
+    void shareSoloAsRoom(vi.fn())
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(h.created).toHaveLength(0)
+    useConnection.setState({ status: 'connected' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.created).toHaveLength(1)
+  })
+
+  it('creates no room once solo was left meanwhile', async () => {
+    await enterSolo()
+    useTabs.setState({ tabs: [TAB], activeId: TAB.id })
+
+    const sharing = shareSoloAsRoom(vi.fn())
+    leaveSolo()
+    useConnection.setState({ status: 'connected' })
+    expect(await sharing).toEqual({ ok: false, message: null })
+    expect(h.created).toHaveLength(0)
+  })
+
+  it('stays in solo and says why when the room cannot be created', async () => {
+    await enterSolo()
+    useTabs.setState({ tabs: [TAB], activeId: TAB.id })
+    useConnection.setState({ status: 'connected' })
+
+    const sharing = shareSoloAsRoom(vi.fn())
+    await vi.waitFor(() => expect(h.created).toHaveLength(1))
+    useRoom.setState({ ...EMPTY_ROOM, error: { code: 'server_full', message: 'Server is full.' } })
+    expect(await sharing).toEqual({ ok: false, message: 'Server is full.' })
+    expect(useWorkspace.getState().mode).toBe('solo')
+    expect(useTabs.getState().tabs).toEqual([TAB])
   })
 })

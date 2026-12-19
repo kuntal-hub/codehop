@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import {
   editorText,
+  joinByLink,
+  newPage,
   newTab,
   pickFiles,
   setName,
@@ -426,4 +428,105 @@ test('solo wording has no room in it', async ({ page }) => {
   const toasts = page.getByRole('region', { name: /Notifications/ })
   await expect(toasts).toContainText('You can have at most 10 tabs.')
   await expect(toasts).not.toContainText('room')
+})
+
+/** Opens a solo workspace with `a.ts` (`let a = 1`) and `b.md`, from a fresh load of `/solo`. */
+async function soloWithTwoTabs(page: Page): Promise<void> {
+  // Straight to /solo: no page has started the session, Share has to.
+  await page.goto('/solo')
+  await expect(page.getByRole('region', { name: 'Editor' })).toBeVisible()
+  await newTab(page, 'a.ts')
+  await typeInEditor(page, 'let a = 1')
+  await expect.poll(() => editorText(page)).toBe('let a = 1')
+  await newTab(page, 'b.md')
+}
+
+/** Share as room from the activity bar, as someone with no saved name. */
+async function shareAsRoom(page: Page, name: string): Promise<string> {
+  await page.getByTestId('activity-share').click()
+  const dialog = page.getByTestId('solo-share-dialog')
+  await expect(dialog).toContainText('2 tabs')
+  await dialog.getByLabel('Your name (shown to others)').fill(name)
+  await dialog.getByRole('button', { name: 'Create room' }).click()
+  await expect(page).toHaveURL(/\/room\/[0-9A-HJKMNP-TV-Z]{6}$/)
+  return new URL(page.url()).pathname.split('/').pop() ?? ''
+}
+
+test('share turns the solo tabs into a room and keeps solo as it was', async ({
+  page: ana,
+  browser,
+}) => {
+  await soloWithTwoTabs(ana)
+  const code = await shareAsRoom(ana, 'Ana')
+
+  await expect(ana.getByTestId('editor-tab-title')).toHaveText(['a.ts', 'b.md'])
+  await ana.getByTestId('editor-tab-title').first().click()
+  await waitForEditor(ana)
+  await expect.poll(() => editorText(ana)).toBe('let a = 1')
+  // A room: chat and people are there.
+  await expect(ana.getByTestId('chat-input')).toBeVisible()
+  await expect(ana.getByTestId('activity-people')).toBeVisible()
+
+  const ben = await newPage(browser)
+  await joinByLink(ben, code, 'Ben')
+  await expect(ben.getByTestId('editor-tab-title')).toHaveText(['a.ts', 'b.md'])
+  // The room goes on without solo: a third tab is the room's only.
+  await newTab(ben, 'c.py')
+  await expect(ana.getByTestId('editor-tab-title')).toHaveText(['a.ts', 'b.md', 'c.py'])
+
+  // Ana goes home (leaving the room) and back to solo: the same two tabs, as they were.
+  await ana.getByTestId('activity-leave').click()
+  await ana.getByRole('button', { name: 'Leave', exact: true }).click()
+  await expect(ana).toHaveURL('/')
+  await expect(ana.getByTestId('start-solo')).toHaveText('Continue coding · 2 tabs')
+  await ana.getByTestId('start-solo').click()
+  await expect(ana).toHaveURL('/solo')
+  await expect(ana.getByTestId('editor-tab-title')).toHaveText(['a.ts', 'b.md'])
+  await ana.getByTestId('editor-tab-title').first().click()
+  await waitForEditor(ana)
+  await expect.poll(() => editorText(ana)).toBe('let a = 1')
+})
+
+test('a room left behind never changes the solo tabs', async ({ page: ana, browser }) => {
+  await soloWithTwoTabs(ana)
+  const code = await shareAsRoom(ana, 'Ana')
+  await expect(ana.getByTestId('editor-tab-title')).toHaveText(['a.ts', 'b.md'])
+  const ben = await newPage(browser)
+  await joinByLink(ben, code, 'Ben')
+  await expect(ben.getByTestId('editor-tab-title')).toHaveText(['a.ts', 'b.md'])
+
+  // Back to solo through history, without leaving the room first.
+  await ana.goBack()
+  await expect(ana).toHaveURL('/solo')
+  await expect(ana.getByTestId('editor-tab-title')).toHaveText(['a.ts', 'b.md'])
+  // Solo has left the room: Ana is gone from it.
+  await expect(ben.getByTestId('status-members')).toContainText('1/')
+
+  // What happens in the room does not reach solo.
+  await newTab(ben, 'c.py')
+  await expect(ben.getByTestId('editor-tab-title')).toHaveText(['a.ts', 'b.md', 'c.py'])
+  await expect(ana.getByTestId('editor-tab-title')).toHaveText(['a.ts', 'b.md'])
+
+  await ana.reload()
+  await expect(ana.getByTestId('editor-tab-title')).toHaveText(['a.ts', 'b.md'])
+  await ana.getByTestId('editor-tab-title').first().click()
+  await waitForEditor(ana)
+  await expect.poll(() => editorText(ana)).toBe('let a = 1')
+})
+
+test('share needs the server', async ({ page, context }) => {
+  await soloWithTwoTabs(page)
+  await context.setOffline(true)
+
+  await page.getByTestId('activity-share').click()
+  const dialog = page.getByTestId('solo-share-dialog')
+  await dialog.getByLabel('Your name (shown to others)').fill('Ana')
+  await dialog.getByRole('button', { name: 'Create room' }).click()
+
+  await expect(page.getByRole('region', { name: /Notifications/ })).toContainText(
+    "Can't reach the server. Try again when you're online.",
+    { timeout: 15_000 },
+  )
+  await expect(page).toHaveURL('/solo')
+  await expect(page.getByTestId('editor-tab-title')).toHaveText(['a.ts', 'b.md'])
 })

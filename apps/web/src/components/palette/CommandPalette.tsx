@@ -632,6 +632,16 @@ function PageContent({
 
       {solo && (
         <Group heading="Solo workspace">
+          <Item
+            value="Share as room"
+            keywords={['invite', 'room', 'link']}
+            icon="live-share"
+            onSelect={run(() => {
+              setShareOpen(true)
+            })}
+          >
+            Share as room
+          </Item>
           {SOLO_EXPORT_FORMATS.map(({ format, label, icon }) => (
             <Item
               key={format}
