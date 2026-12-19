@@ -52,22 +52,34 @@ vi.mock('./soloLock', () => ({
   requestSoloTakeover: () => Promise.resolve(),
 }))
 
-vi.mock('./soloMeta', () => ({
-  loadSoloMeta: () => {
+vi.mock('./soloMeta', () => {
+  const load = () => {
     h.events.push('read meta')
     return Promise.resolve({ tabs: h.stored.map((id) => ({ ...TAB, id })), activeId: null })
-  },
-  clearSoloMeta: () => {
-    h.events.push('clear meta')
-    return h.clearMetaFails ? Promise.reject(new Error('idb')) : Promise.resolve()
-  },
-  saveSoloMeta: (meta: SoloMeta) => {
-    h.events.push('save')
-    return new Promise<void>((resolve) => {
-      h.saves.push({ meta, finish: resolve })
-    })
-  },
-}))
+  }
+  return {
+    loadSoloMeta: load,
+    openSoloMetaStore: () => {
+      h.events.push('open meta')
+      return Promise.resolve({
+        load,
+        save: (meta: SoloMeta) => {
+          h.events.push('save')
+          return new Promise<void>((resolve) => {
+            h.saves.push({ meta, finish: resolve })
+          })
+        },
+        clear: () => {
+          h.events.push('clear meta')
+          return h.clearMetaFails ? Promise.reject(new Error('idb')) : Promise.resolve()
+        },
+        close: () => {
+          h.events.push('close meta')
+        },
+      })
+    },
+  }
+})
 
 vi.mock('../tabs/tabActions', () => ({
   loadSoloDocs: () =>
@@ -158,7 +170,7 @@ describe('soloSession and the one-tab lock', () => {
 
   it('reads the workspace only once the lock is held', async () => {
     expect(await enterSolo()).toBe('ok')
-    expect(h.events).toEqual(['acquire', 'read meta', 'read docs'])
+    expect(h.events).toEqual(['acquire', 'open meta', 'read meta', 'read docs'])
     expect(useWorkspace.getState().mode).toBe('solo')
   })
 
@@ -169,7 +181,7 @@ describe('soloSession and the one-tab lock', () => {
     h.events.length = 0
 
     leaveSolo()
-    expect(h.events).toEqual(['close docs', 'release'])
+    expect(h.events).toEqual(['close meta', 'close docs', 'release'])
     // The cleared tab list is not saved over the stored one.
     expect(h.saves).toHaveLength(1)
     const [after] = h.released
@@ -189,7 +201,7 @@ describe('soloSession and the one-tab lock', () => {
     h.events.length = 0
 
     h.onLost!()
-    expect(h.events).toEqual(['close docs', 'release', 'told'])
+    expect(h.events).toEqual(['close meta', 'close docs', 'release', 'told'])
     expect(onLost).toHaveBeenCalledOnce()
   })
 
@@ -344,7 +356,7 @@ describe('a room joined while solo is open', () => {
     useRoom.setState({ intent: { kind: 'join', code: ROOM_INFO.code }, info: ROOM_INFO })
     unsubscribe()
     expect(modeWhenJoined).toBe('room')
-    expect(h.events).toEqual(['close docs', 'release'])
+    expect(h.events).toEqual(['close meta', 'close docs', 'release'])
     useTabs.setState({ tabs: [ROOM_TAB], activeId: ROOM_TAB.id })
 
     // The room keeps its tabs, and none of them is saved as the solo list.
@@ -478,7 +490,14 @@ describe('share as room', () => {
     useRoom.setState({ info: ROOM_INFO })
     unsubscribe()
     expect(modeWhenJoined).toBe('room')
-    expect(h.events).toEqual(['start session', 'create room', 'close docs', 'release', 'joined'])
+    expect(h.events).toEqual([
+      'start session',
+      'create room',
+      'close meta',
+      'close docs',
+      'release',
+      'joined',
+    ])
     expect(onJoined).toHaveBeenCalledWith('K7Q4MX')
     const roomTab: TabMeta = { ...TAB, id: '01HZX0000000000000000000CC', ownerId: 'm' }
     useTabs.setState({ tabs: [roomTab], activeId: roomTab.id })

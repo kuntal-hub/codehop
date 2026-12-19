@@ -15,15 +15,20 @@ import { createRoom, leaveRoom, startSession } from '../session'
 import { loadSoloDocs, tabText } from '../tabs/tabActions'
 import type { SoloDocs } from './soloDocs'
 import { acquireSoloLock, releaseSoloLock } from './soloLock'
-import { clearSoloMeta, loadSoloMeta, saveSoloMeta, type SoloMeta } from './soloMeta'
+import { loadSoloMeta, openSoloMetaStore, type SoloMeta, type SoloMetaStore } from './soloMeta'
 
 /** Bumped by every enter and leave: an `enterSolo` that is no longer the latest gives up. */
 let generation = 0
 /** Set once the documents' code has loaded; nothing is open before that. */
 let soloDocs: SoloDocs | null = null
+/** The tab list's database while solo is open (null while it is being opened again). */
+let metaStore: SoloMetaStore | null = null
 let stopSaving: (() => void) | null = null
-/** Metadata saves run one after another, so the last state is the one stored. */
-let saving: Promise<void> = Promise.resolve()
+/**
+ * Settles once the last tab-list write made so far is over (committed or failed). Writes to the
+ * store run in the order they were made, so every earlier one is over by then too.
+ */
+let lastWrite: Promise<void> = Promise.resolve()
 let persistAsked = false
 /** Stops `watchRoom`'s subscription. */
 let stopWatchingRoom: (() => void) | null = null
@@ -31,12 +36,22 @@ let stopWatchingRoom: (() => void) | null = null
 let pendingShare: { onJoined: (code: string) => void; done: (result: ShareResult) => void } | null =
   null
 
-function queueSave(meta: SoloMeta): void {
-  saving = saving
-    .then(() => saveSoloMeta(meta))
-    .catch(() => {
-      toast.error("The solo tab list couldn't be saved on this device.", { id: 'solo-save' })
-    })
+function saveFailed(): void {
+  toast.error("The solo tab list couldn't be saved on this device.", { id: 'solo-save' })
+}
+
+/** Makes `write` the last write (see `lastWrite`), telling the user if it fails. */
+function track(write: Promise<unknown>): void {
+  lastWrite = write.then(() => undefined, saveFailed)
+}
+
+/**
+ * Writes the tab list now, within the change that called it: nothing is awaited before the write
+ * is made, so a reload or a crash right after a change cannot lose it. While the database is
+ * being opened again nothing is written: it stores the list as it is then.
+ */
+function save(meta: SoloMeta): void {
+  if (metaStore) track(metaStore.save(meta))
 }
 
 /** Saves the tab list whenever it changes, until `stopSaving` is called. */
@@ -44,9 +59,40 @@ function startSaving(): void {
   stopSaving?.()
   stopSaving = useTabs.subscribe((s, prev) => {
     if (s.tabs !== prev.tabs || s.activeId !== prev.activeId) {
-      queueSave({ tabs: s.tabs, activeId: s.activeId })
+      save({ tabs: s.tabs, activeId: s.activeId })
     }
   })
+}
+
+/** Opens the tab list's database; losing it while it is the open one opens it again. */
+async function openMeta(): Promise<SoloMetaStore> {
+  const store: SoloMetaStore = await openSoloMetaStore(() => {
+    if (metaStore === store) reopenMeta()
+  })
+  return store
+}
+
+/**
+ * The browser closed the tab list's database (site data cleared, or a newer version needs it):
+ * open it again and store the current list, which may otherwise exist nowhere any more.
+ */
+function reopenMeta(): void {
+  metaStore = null
+  const gen = generation
+  const before = lastWrite
+  const reopened = (async () => {
+    const store = await openMeta()
+    if (gen !== generation) {
+      store.close()
+      return
+    }
+    metaStore = store
+    // Discarding: it stores what is left itself.
+    if (stopSaving === null) return
+    const { tabs, activeId } = useTabs.getState()
+    await store.save({ tabs, activeId })
+  })()
+  track(Promise.all([before, reopened]))
 }
 
 /**
@@ -105,19 +151,35 @@ export async function enterSolo(onLost: () => void = () => undefined): Promise<'
   if (lock === 'busy') return 'busy'
   // Left meanwhile: `leaveSolo` has released the lock.
   if (gen !== generation) return 'ok'
+  // The tab list's database, held open from here until solo is left.
+  let store: SoloMetaStore | null = null
   try {
     soloDocs = await loadSoloDocs()
-    const meta = await loadSoloMeta()
-    if (gen !== generation) return 'ok'
+    store = await openMeta()
+    if (gen !== generation) {
+      store.close()
+      return 'ok'
+    }
+    const meta = await store.load()
+    if (gen !== generation) {
+      store.close()
+      return 'ok'
+    }
     await soloDocs.load(meta.tabs.map((t) => t.id))
     // Left (or entered again) meanwhile: that call owns the docs now.
-    if (gen !== generation) return 'ok'
+    if (gen !== generation) {
+      store.close()
+      return 'ok'
+    }
 
     useTabs.setState({ tabs: [...meta.tabs], activeId: meta.activeId, newFileIn: null })
+    metaStore = store
     useWorkspace.setState({ mode: 'solo' })
     startSaving()
     watchRoom()
   } catch (error) {
+    if (store !== null && metaStore === store) metaStore = null
+    store?.close()
     // Not open here after all: another tab may have it.
     if (gen === generation) releaseSoloLock()
     throw error
@@ -135,6 +197,10 @@ export function leaveSolo(): void {
   generation++
   stopSaving?.()
   stopSaving = null
+  // Writes already made still finish (and `lastWrite` settles once they have).
+  const store = metaStore
+  metaStore = null
+  store?.close()
   stopWatchingRoom?.()
   stopWatchingRoom = null
   // A Share still waiting for its room ends here: nobody is sent to that room any more.
@@ -147,13 +213,14 @@ export function leaveSolo(): void {
     useTabs.setState({ tabs: [], activeId: null, newFileIn: null })
     useWorkspace.setState({ mode: 'room' })
   }
-  releaseSoloLock(saving)
+  releaseSoloLock(lastWrite)
 }
 
 /**
  * Deletes everything the solo workspace keeps on this device and leaves it open and empty (still
  * held by this browser tab). Order matters, because nothing may bring the old tabs back:
- * 1. the tab-list saver stops and its queued saves finish, so none lands after the list is cleared;
+ * 1. the tab-list saver stops and the writes it made finish, so none lands after the list is
+ *    cleared;
  * 2. the stored tab list is cleared (if that fails nothing has changed and the user is told);
  * 3. the open documents are destroyed (no editor can write them back), the tab list is emptied
  *    and saving resumes (a tab made now is a new one);
@@ -167,11 +234,14 @@ export async function discardSolo(): Promise<void> {
   stopSaving = null
   let ids: string[]
   try {
-    await saving
-    const stored = await loadSoloMeta()
+    await lastWrite
+    // Being opened again (the browser closed it): nothing is deleted this time.
+    const store = metaStore
+    if (!store) throw new Error('The solo tab list is not open')
+    const stored = await store.load()
     // Taken over meanwhile: the workspace is not ours to delete any more.
     if (gen !== generation) return
-    await clearSoloMeta()
+    await store.clear()
     if (gen !== generation) return
     ids = [
       ...new Set([...stored.tabs.map((t) => t.id), ...useTabs.getState().tabs.map((t) => t.id)]),
@@ -181,7 +251,7 @@ export async function discardSolo(): Promise<void> {
       // Nothing was deleted: carry on as before, and store what changed in the meantime.
       startSaving()
       const { tabs, activeId } = useTabs.getState()
-      queueSave({ tabs, activeId })
+      save({ tabs, activeId })
       toast.error("The solo workspace couldn't be discarded. Nothing was deleted.")
     }
     return
@@ -198,7 +268,7 @@ export async function discardSolo(): Promise<void> {
 
 /** How many tabs the solo workspace holds (after any save still in progress). */
 export async function soloTabCount(): Promise<number> {
-  await saving
+  await lastWrite
   return (await loadSoloMeta()).tabs.length
 }
 

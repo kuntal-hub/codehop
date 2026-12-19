@@ -78,6 +78,62 @@ test('rename, language and close work in solo', async ({ page }) => {
   await expect(page.getByTestId('editor-tab')).toHaveCount(0)
 })
 
+/**
+ * In a solo workspace holding a.py, b.py and x.py, on a busy machine (a full E2E run, a slow
+ * laptop: storage writes lag behind the clicks): closes x.py, makes c.py and renames it d.ts,
+ * then switches tabs quickly, ending on b.py (only at the end: losing any switch shows another
+ * tab). Returns with the CPU still slowed down, with nothing awaited after the last switch.
+ */
+async function changeTabListQuickly(page: Page) {
+  await startSolo(page)
+  await newTab(page, 'a.py')
+  await newTab(page, 'b.py')
+  await newTab(page, 'x.py')
+  await expect(page.getByTestId('editor-tab-title')).toHaveText(['a.py', 'b.py', 'x.py'])
+
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 10 })
+  await page.getByRole('button', { name: 'Close x.py' }).click()
+  await page.getByRole('button', { name: 'Close tab' }).click()
+  await page.getByRole('button', { name: 'New tab' }).first().click()
+  await page.getByLabel('New file name').fill('c.py')
+  await page.getByLabel('New file name').press('Enter')
+  await page.getByTestId('editor-tab-title').filter({ hasText: 'c.py' }).dblclick()
+  await page.getByLabel('Tab name').fill('d.ts')
+  await page.getByLabel('Tab name').press('Enter')
+  for (const key of ['Alt+3', 'Alt+1', 'Alt+3', 'Alt+1', 'Alt+2']) await page.keyboard.press(key)
+  return cdp
+}
+
+/** The solo tab list as `changeTabListQuickly` leaves it. */
+async function expectChangedTabList(page: Page) {
+  await expect(page.getByTestId('editor-tab-title')).toHaveText(['a.py', 'b.py', 'd.ts'])
+  await expect(page.getByRole('tab', { selected: true })).toHaveAccessibleName(/^b\.py/)
+}
+
+test('the last tab-list change survives a reload right after it', async ({ page }) => {
+  const cdp = await changeTabListQuickly(page)
+  // No pause: the last change must already be on its way to storage.
+  await page.reload()
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+
+  await expectChangedTabList(page)
+  await page.reload()
+  await expectChangedTabList(page)
+})
+
+test('the last tab-list change survives a crash right after it', async ({ page, context }) => {
+  const cdp = await changeTabListQuickly(page)
+  // No pause: the page's process dies at once, with whatever it had not written yet.
+  const crashed = page.waitForEvent('crash')
+  void cdp.send('Page.crash').catch(() => undefined)
+  await crashed
+
+  const after = await context.newPage()
+  await after.goto('/solo')
+  await expectChangedTabList(after)
+})
+
 test('open files works in solo', async ({ page }) => {
   // The server is never reached: solo opens files without it.
   await page.routeWebSocket(/\/control$/, () => undefined)
