@@ -1,12 +1,15 @@
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SoloDocs } from './soloDocs'
 
 const A = '01HZX0000000000000000000AA'
 const B = '01HZX0000000000000000000BB'
 
 const broken = vi.hoisted(() => ({ on: false }))
+const toastError = vi.hoisted(() => vi.fn())
+
+vi.mock('sonner', () => ({ toast: { error: toastError } }))
 
 // While `broken.on` is set, persistences behave as if the database could not be opened: `_db`
 // rejects and 'synced' never fires (what y-indexeddb does in a blocked or unavailable database).
@@ -28,6 +31,11 @@ vi.mock('y-indexeddb', async (importOriginal) => {
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory()
   broken.on = false
+  toastError.mockClear()
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
 })
 
 const textOf = (docs: SoloDocs, id: string): string | undefined => docs.get(id)?.text.toString()
@@ -153,6 +161,50 @@ describe('SoloDocs', () => {
     const before = calls
     await a.remove(B)
     expect(calls).toBe(before)
+    a.closeAll()
+  })
+})
+
+describe('storing edits', () => {
+  it('listens to each doc exactly once (y-indexeddb internals it overrides are as expected)', async () => {
+    const a = new SoloDocs()
+    await a.create(A, 'x')
+    const doc = a.get(A)!.doc
+    // y-indexeddb's own listener is replaced, not added to: one listener stores each update.
+    expect(doc._observers.get('update')?.size).toBe(1)
+    a.closeAll()
+  })
+
+  it('says so when an edit cannot be stored', async () => {
+    const a = new SoloDocs()
+    await a.create(A, 'x')
+    vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementationOnce(function (
+      this: IDBObjectStore,
+      value: unknown,
+    ) {
+      // put stores it the same way (the store numbers its records).
+      const req = this.put(value)
+      this.transaction.abort()
+      return req
+    })
+    a.get(A)!.text.insert(1, 'y')
+    await vi.waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(expect.any(String), { id: 'solo-docs-save' }),
+    )
+    a.closeAll()
+  })
+
+  it('a write that throws neither breaks editing nor goes unnoticed', async () => {
+    const a = new SoloDocs()
+    await a.create(A, 'x')
+    vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementationOnce(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError')
+    })
+    expect(() => a.get(A)!.text.insert(1, 'y')).not.toThrow()
+    expect(textOf(a, A)).toBe('xy')
+    await vi.waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(expect.any(String), { id: 'solo-docs-save' }),
+    )
     a.closeAll()
   })
 })

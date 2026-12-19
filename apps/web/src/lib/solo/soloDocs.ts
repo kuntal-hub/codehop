@@ -1,4 +1,5 @@
 import { TAB_TEXT_FIELD } from '@codehop/shared'
+import { toast } from 'sonner'
 import { Awareness } from 'y-protocols/awareness'
 import { IndexeddbPersistence, PREFERRED_TRIM_SIZE, storeState } from 'y-indexeddb'
 import * as Y from 'yjs'
@@ -7,6 +8,11 @@ import type { TabDoc } from '../collab/collab'
 const DB_PREFIX = 'codehop-solo-tab-'
 /** y-indexeddb's object store of document updates. */
 const UPDATES_STORE = 'updates'
+
+/** An edit could not be stored on this device (one toast however many fail). */
+function saveFailed(): void {
+  toast.error("Your latest solo edits couldn't be saved on this device.", { id: 'solo-docs-save' })
+}
 
 /**
  * y-indexeddb, but every edit's write is committed at once.
@@ -23,9 +29,16 @@ class CommittedPersistence extends IndexeddbPersistence {
     doc.off('update', this._storeUpdate)
     this._storeUpdate = (update, origin) => {
       if (!this.db || origin === this) return
-      const tx = this.db.transaction(UPDATES_STORE, 'readwrite')
-      tx.objectStore(UPDATES_STORE).add(update)
-      tx.commit()
+      // Runs inside the editor's change: a failure is reported, never thrown into it.
+      try {
+        const tx = this.db.transaction(UPDATES_STORE, 'readwrite')
+        tx.objectStore(UPDATES_STORE).add(update)
+        tx.commit()
+        tx.onabort = saveFailed
+      } catch {
+        saveFailed()
+        return
+      }
       // As y-indexeddb does: once many updates pile up, merge them (debounced).
       if (++this._dbsize >= PREFERRED_TRIM_SIZE) {
         clearTimeout(this._storeTimeoutId as ReturnType<typeof setTimeout> | undefined)
