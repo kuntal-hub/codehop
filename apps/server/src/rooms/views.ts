@@ -42,6 +42,7 @@ export function toChatView(m: StoredMessage): ChatMessage {
     ...(m.deleted ? { deleted: true as const } : {}),
     ...(m.system ? { system: true as const } : {}),
     ...(m.replyTo !== undefined ? { replyTo: m.replyTo } : {}),
+    ...(m.file !== undefined ? { file: { ...m.file }, fileAvailable: m.holder !== undefined } : {}),
   }
 }
 

@@ -60,6 +60,12 @@ export interface RoomEvents {
   memberOffline: Set<(room: Room, member: Member) => void>
   /** A member left the room for good (left, or was removed). */
   memberRemoved: Set<(room: Room, member: Member) => void>
+  /**
+   * One connection stopped being in the room: its socket closed, it left (other tabs of the
+   * member may remain), it was removed, or the room is gone. Fired once per connection, after
+   * it has left `member.connections`.
+   */
+  connectionRemoved: Set<(room: Room, member: Member, conn: Connection) => void>
   /** The host role moved to `host`. `previous` may no longer be a member. */
   hostChanged: Set<
     (room: Room, host: Member, previous: Member | undefined, reason: HostChangeReason) => void
@@ -104,6 +110,7 @@ export class RoomManager {
     memberOnline: new Set(),
     memberOffline: new Set(),
     memberRemoved: new Set(),
+    connectionRemoved: new Set(),
     hostChanged: new Set(),
     settingsChanged: new Set(),
     tabsRestored: new Set(),
@@ -226,6 +233,7 @@ export class RoomManager {
     if (!ctx) return
     const { room, member } = ctx
     if (!member.connections.delete(conn)) return
+    for (const fn of this.events.connectionRemoved) fn(room, member, conn)
     if (!isOnline(member)) {
       member.lastSeen = this.now()
       this.broadcastMemberUpdate(room, member)
@@ -483,6 +491,12 @@ export class RoomManager {
     }
     this.rooms.delete(code)
     this.recentlyDeleted.set(code, this.now())
+    // The room is already unregistered, so listeners know not to message people about it.
+    for (const member of room.members.values()) {
+      for (const c of member.connections) {
+        for (const fn of this.events.connectionRemoved) fn(room, member, c)
+      }
+    }
     for (const fn of this.events.roomDestroyed) fn(room)
     this.opts.logger.event('room.destroyed', { reason, rooms: this.rooms.size })
   }
@@ -621,6 +635,7 @@ export class RoomManager {
     if (!ctx) return
     const { room, member } = ctx
     if (!member.connections.delete(conn)) return
+    for (const fn of this.events.connectionRemoved) fn(room, member, conn)
 
     if (isOnline(member)) return // other tabs of the same device are still here
 
@@ -641,6 +656,7 @@ export class RoomManager {
       c.roomCode = undefined
       c.send({ type: 'removed', code: room.code })
     }
+    for (const c of conns) for (const fn of this.events.connectionRemoved) fn(room, member, c)
     this.dropMember(room, member)
   }
 

@@ -1,4 +1,4 @@
-import type { RoomSettings, ServerMessage, TabLanguage } from '@codehop/shared'
+import type { ChatFile, RoomSettings, ServerMessage, TabLanguage } from '@codehop/shared'
 
 /** One open /control socket, as seen by the room layer (transport-agnostic). */
 export interface Connection {
@@ -116,6 +116,13 @@ export interface StoredMessage {
   system: boolean
   /** Id of the message this one replies to. */
   readonly replyTo: string | undefined
+  /** A shared file (then `text` is empty). Dropped when the message is deleted. */
+  file?: ChatFile
+  /**
+   * The connection whose page holds the file's bytes. Cleared when that connection leaves the
+   * room; only ever set for a file message.
+   */
+  holder?: Connection
 }
 
 export function isOnline(member: Member): boolean {

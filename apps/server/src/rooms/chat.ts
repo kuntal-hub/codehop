@@ -2,6 +2,7 @@ import {
   LIMITS,
   MAX_TOMBSTONES,
   utf8ByteLength,
+  type ChatFile,
   type ChatMessage,
   type ImportedMessage,
 } from '@codehop/shared'
@@ -36,15 +37,28 @@ const notInRoom: Result = { ok: false, code: 'not_in_room', message: 'Join a roo
 const serverFull: Result = { ok: false, code: 'server_full', message: SERVER_FULL_MESSAGE }
 const ok: Result = { ok: true }
 
-const sizeOf = (m: StoredMessage): number => (m.deleted ? 0 : utf8ByteLength(m.text))
+/** What a file message's metadata costs in memory (the bytes themselves never reach the server). */
+const fileBytes = (f: ChatFile): number =>
+  utf8ByteLength(f.name) + utf8ByteLength(f.type) + f.sha256.length
+
+const sizeOf = (m: StoredMessage): number =>
+  m.deleted ? 0 : utf8ByteLength(m.text) + (m.file ? fileBytes(m.file) : 0)
 
 /**
  * Chat on top of the room layer. Messages are kept in memory only and never logged.
  *
  * Sends are idempotent by message id: a client re-sending an unacknowledged message (outbox after
  * a reconnect) gets the stored copy back instead of creating a duplicate.
+ *
+ * A file message remembers its holder: the one connection whose page has the file's bytes. The
+ * file counts as available while that connection is in the room.
  */
 export class ChatService {
+  readonly events = {
+    /** A file message stopped being available (holder left, or the message was deleted). */
+    fileUnavailable: new Set<(room: Room, messageId: string) => void>(),
+  }
+
   constructor(
     private readonly rooms: RoomManager,
     private readonly budget: ContentBudget,
@@ -59,6 +73,20 @@ export class ChatService {
       for (const m of room.messages) bytes += sizeOf(m)
       this.budget.add(-bytes)
     })
+    rooms.events.connectionRemoved.add((room, _member, conn) => {
+      // A room being destroyed is already unregistered: nobody is left to tell.
+      const live = rooms.getRoom(room.code) === room
+      for (const m of room.messages) {
+        if (m.holder !== conn) continue
+        this.release(room, m, live)
+      }
+    })
+  }
+
+  /** The connection holding the file of message `messageId`, if it is available. */
+  isAvailable(room: Room, messageId: string): Connection | undefined {
+    const message = room.messageIndex.get(messageId)
+    return message?.deleted ? undefined : message?.holder
   }
 
   /** Posts a server announcement about `subject` (e.g. "Ben is now the host."). */
@@ -99,9 +127,6 @@ export class ChatService {
     }
     if (!this.budget.fits(utf8ByteLength(text))) return serverFull
 
-    // A reply keeps its link only to a message still in the history (deleted ones included, so
-    // the quote can say so). Announcements can't be replied to.
-    const target = replyTo === undefined ? undefined : room.messageIndex.get(replyTo)
     const message: StoredMessage = {
       id,
       authorId: member.memberId,
@@ -112,13 +137,80 @@ export class ChatService {
       version: 1,
       deleted: false,
       system: false,
-      replyTo: target && !target.system ? target.id : undefined,
+      replyTo: replyLink(room, replyTo),
     }
     this.store(room, message)
 
     const view = toChatView(message)
     this.rooms.broadcast(room, () => ({ type: 'chat:message', message: view }))
     this.logger.event('chat.sent', { count: room.messages.length })
+    return ok
+  }
+
+  /**
+   * Shares a file: a message with the file's metadata, held by the sender's connection. Idempotent
+   * by id like `send`.
+   */
+  sendFile(conn: Connection, id: string, file: ChatFile, replyTo?: string): Result {
+    const ctx = this.rooms.contextOf(conn)
+    if (!ctx) return notInRoom
+    const { room, member } = ctx
+
+    if (room.tombstones.has(id)) {
+      conn.send({ type: 'chat:deleted', id })
+      return ok
+    }
+    const existing = room.messageIndex.get(id)
+    if (existing) {
+      if (
+        existing.authorId !== member.memberId ||
+        existing.system ||
+        (existing.file === undefined && !existing.deleted)
+      ) {
+        return { ok: false, code: 'forbidden', message: 'Message id already in use.' }
+      }
+      conn.send({ type: 'chat:message', message: toChatView(existing) })
+      return ok
+    }
+    if (!this.budget.fits(fileBytes(file))) return serverFull
+
+    const message: StoredMessage = {
+      id,
+      authorId: member.memberId,
+      authorName: member.name,
+      text: '',
+      createdAt: this.now(),
+      editedAt: undefined,
+      version: 1,
+      deleted: false,
+      system: false,
+      replyTo: replyLink(room, replyTo),
+      file: { ...file },
+      holder: conn,
+    }
+    this.store(room, message)
+
+    const view = toChatView(message)
+    this.rooms.broadcast(room, () => ({ type: 'chat:message', message: view }))
+    this.logger.event('chat.file_shared', { count: room.messages.length })
+    return ok
+  }
+
+  /**
+   * After a reconnect: makes this connection the holder of the member's own files it still has.
+   * Other people's files, text messages and deleted messages are ignored.
+   */
+  claim(conn: Connection, ids: string[]): Result {
+    const ctx = this.rooms.contextOf(conn)
+    if (!ctx) return notInRoom
+    const { room, member } = ctx
+    for (const id of new Set(ids)) {
+      const message = room.messageIndex.get(id)
+      if (!message?.file || message.deleted || message.authorId !== member.memberId) continue
+      const wasAvailable = message.holder !== undefined
+      message.holder = conn
+      if (!wasAvailable) this.broadcastStatus(room, message)
+    }
     return ok
   }
 
@@ -132,6 +224,9 @@ export class ChatService {
     }
     if (message.authorId !== member.memberId || message.system) {
       return { ok: false, code: 'forbidden', message: 'You can only edit your own messages.' }
+    }
+    if (message.file) {
+      return { ok: false, code: 'forbidden', message: "A shared file can't be edited." }
     }
     const delta = utf8ByteLength(text) - sizeOf(message)
     if (!this.budget.fits(delta)) return serverFull
@@ -213,6 +308,12 @@ export class ChatService {
           system: incoming.system === true,
           replyTo: incoming.replyTo,
         }
+        // A file message keeps its metadata but has no holder until its owner claims it, and
+        // whatever text or availability the client sent with it is not trusted.
+        if (incoming.file && !message.system && !message.deleted) {
+          message.file = { ...incoming.file }
+          message.text = ''
+        }
         if (message.deleted) message.text = ''
         room.messages.push(message)
         room.messageIndex.set(message.id, message)
@@ -220,6 +321,7 @@ export class ChatService {
         added.push(message)
       } else if (
         !existing.deleted &&
+        !existing.file &&
         !dead.has(incoming.id) &&
         incoming.version > existing.version
       ) {
@@ -321,6 +423,24 @@ export class ChatService {
     message.version++
     room.tombstones.add(message.id)
     trimTombstones(room)
+    // The placeholder no longer says what the file was, and nobody can fetch it any more.
+    message.file = undefined
+    if (message.holder) {
+      message.holder = undefined
+      for (const fn of this.events.fileUnavailable) fn(room, message.id)
+    }
+  }
+
+  /** The holder of `message` is gone: tell everyone (unless the room is) and the listeners. */
+  private release(room: Room, message: StoredMessage, announce: boolean): void {
+    message.holder = undefined
+    if (announce) this.broadcastStatus(room, message)
+    for (const fn of this.events.fileUnavailable) fn(room, message.id)
+  }
+
+  private broadcastStatus(room: Room, message: StoredMessage): void {
+    const available = message.holder !== undefined
+    this.rooms.broadcast(room, () => ({ type: 'chat:file-status', id: message.id, available }))
   }
 
   private trimHistory(room: Room): void {
@@ -331,6 +451,15 @@ export class ChatService {
       this.budget.add(-sizeOf(dropped))
     }
   }
+}
+
+/**
+ * A reply keeps its link only to a message still in the history (deleted ones included, so the
+ * quote can say so). Announcements can't be replied to.
+ */
+function replyLink(room: Room, replyTo: string | undefined): string | undefined {
+  const target = replyTo === undefined ? undefined : room.messageIndex.get(replyTo)
+  return target && !target.system ? target.id : undefined
 }
 
 function trimTombstones(room: Room): void {

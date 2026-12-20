@@ -276,6 +276,12 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
       case 'chat:typing':
         chat.typing(conn)
         return
+      case 'chat:send-file':
+        reply(conn, msg.type, chat.sendFile(conn, msg.id, msg.file, msg.replyTo))
+        return
+      case 'chat:file-claim':
+        reply(conn, msg.type, chat.claim(conn, msg.ids))
+        return
       case 'tab:create':
         reply(conn, msg.type, tabs.create(conn, msg))
         return

@@ -1,7 +1,23 @@
 import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
-import { LIMITS, ROOM_CODE_ALPHABET } from '@codehop/shared'
+import {
+  DEFAULT_ROOM_SETTINGS,
+  LIMITS,
+  ROOM_CODE_ALPHABET,
+  generateRoomCode,
+  utf8ByteLength,
+  type ChatFile,
+  type ChatMessage,
+  type RestoreSnapshot,
+  type ServerMessage,
+} from '@codehop/shared'
+import { ContentBudget } from '../src/budget'
 import { loadConfig } from '../src/config'
+import { deriveMemberId } from '../src/crypto'
+import type { Logger } from '../src/log'
+import { ChatService } from '../src/rooms/chat'
+import { RoomManager } from '../src/rooms/RoomManager'
+import type { Connection, Room } from '../src/rooms/types'
 import { startServer, TestClient, type TestServer } from './helpers'
 
 let server: TestServer | undefined
@@ -240,5 +256,394 @@ describe('chat', () => {
     const loner = await client('Loner')
     loner.send({ type: 'chat:send', id: msgId(), text: 'hi' })
     expect((await loner.next('room:error')).code).toBe('not_in_room')
+  })
+})
+
+const SHA = 'a'.repeat(64)
+
+function fileMeta(name = 'notes.txt', size = 1234): ChatFile {
+  return { name, size, type: 'text/plain', sha256: SHA }
+}
+
+describe('chat files over the control socket', () => {
+  it('sendFile stores the file and broadcasts it as available', async () => {
+    const { ana, ben, cat } = await room()
+    const id = msgId()
+    const file = fileMeta()
+    ben.send({ type: 'chat:send-file', id, file })
+    for (const c of [ana, ben, cat]) {
+      const { message } = await c.next('chat:message')
+      expect(message).toMatchObject({
+        id,
+        authorName: 'Ben',
+        text: '',
+        version: 1,
+        file,
+        fileAvailable: true,
+      })
+    }
+  })
+
+  it('the file becomes unavailable when the sharing connection closes, even if the member has another tab', async () => {
+    server = await startServer()
+    const ana = await client('Ana')
+    const { state } = await ana.createRoom()
+    const benId = randomUUID()
+    const benA = await client('Ben', benId)
+    await benA.joinRoom(state.code)
+    const benB = await client('Ben', benId)
+    await benB.joinRoom(state.code)
+
+    const id = msgId()
+    benA.send({ type: 'chat:send-file', id, file: fileMeta() })
+    await ana.next('chat:message')
+    await benB.next('chat:message')
+
+    await benA.close()
+    for (const c of [ana, benB]) {
+      expect(await c.next('chat:file-status')).toMatchObject({ id, available: false })
+    }
+
+    // Ben is still in the room through his other tab.
+    const hello = msgId()
+    benB.send({ type: 'chat:send', id: hello, text: 'still here' })
+    expect((await ana.next('chat:message')).message).toMatchObject({ id: hello, authorName: 'Ben' })
+  })
+
+  it('claim makes a reconnected page the holder again', async () => {
+    server = await startServer()
+    const ana = await client('Ana')
+    const { state } = await ana.createRoom()
+    const benId = randomUUID()
+    const ben = await client('Ben', benId)
+    await ben.joinRoom(state.code)
+    const id = msgId()
+    ben.send({ type: 'chat:send-file', id, file: fileMeta() })
+    await ana.next('chat:message')
+    await ben.close()
+    expect(await ana.next('chat:file-status')).toMatchObject({ id, available: false })
+
+    const ben2 = await client('Ben', benId)
+    const joined = await ben2.joinRoom(state.code)
+    expect(joined.state.messages.find((m) => m.id === id)).toMatchObject({ fileAvailable: false })
+    ben2.send({ type: 'chat:file-claim', ids: [id] })
+    for (const c of [ana, ben2]) {
+      expect(await c.next('chat:file-status')).toMatchObject({ id, available: true })
+    }
+  })
+
+  it('chat:edit on a file message is forbidden', async () => {
+    const { ben } = await room()
+    const id = msgId()
+    ben.send({ type: 'chat:send-file', id, file: fileMeta() })
+    await ben.next('chat:message')
+    ben.send({ type: 'chat:edit', id, text: 'now text' })
+    const err = await ben.next('room:error')
+    expect(err).toMatchObject({ code: 'forbidden', requestType: 'chat:edit' })
+    await ben.expectNone('chat:edited')
+  })
+
+  it('rejects a file message with a bad file', async () => {
+    const { ben } = await room()
+    ben.send({
+      type: 'chat:send-file',
+      id: msgId(),
+      file: { ...fileMeta(), sha256: 'nope' },
+    })
+    expect((await ben.next('room:error')).code).toBe('invalid_message')
+  })
+})
+
+const KEY = 'test-host-secret-key-0123456789abcdef'
+
+describe('restoring file messages', () => {
+  it('restored file messages arrive unavailable', async () => {
+    server = await startServer({ hostSecretKey: KEY, restoreWindowMs: 90_000 })
+    const ana = await client('Ana')
+    const code = generateRoomCode()
+    const anaId = deriveMemberId(code, ana.clientId)
+    const snapshot: RestoreSnapshot = {
+      createdAt: 1_700_000_000_000,
+      settings: structuredClone(DEFAULT_ROOM_SETTINGS),
+      hostMemberId: anaId,
+      members: [
+        {
+          memberId: anaId,
+          name: 'Ana',
+          deviceLabel: 'Chrome on Windows',
+          joinedAt: 1_700_000_000_000,
+          lastSeen: 1_700_000_001_000,
+        },
+      ],
+      tabs: [],
+    }
+    ana.send({ type: 'room:restore', code, snapshot })
+    await ana.next('room:joined')
+
+    const id = msgId()
+    const file = fileMeta()
+    const restored: ChatMessage = {
+      id,
+      authorId: anaId,
+      authorName: 'Ana',
+      // Neither the text nor the availability of a restored file message is taken on trust.
+      text: 'sneaky text',
+      createdAt: 1_700_000_000_000,
+      version: 1,
+      file,
+      fileAvailable: true,
+    }
+    ana.send({ type: 'room:restore:chat', code, messages: [restored], tombstones: [] })
+
+    const ben = await client('Ben')
+    const joined = await ben.joinRoom(code)
+    const stored = joined.state.messages.find((m) => m.id === id)
+    expect(stored).toMatchObject({ id, text: '', file, fileAvailable: false })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Service level: no sockets, so holders and events can be inspected directly
+// ---------------------------------------------------------------------------
+
+type FakeConn = Connection & { sent: ServerMessage[] }
+
+let connSeq = 0
+function fakeConn(name: string, clientId: string = randomUUID()): FakeConn {
+  const sent: ServerMessage[] = []
+  return {
+    id: ++connSeq,
+    ip: '127.0.0.1',
+    deviceLabel: 'Test',
+    clientId,
+    publicId: undefined,
+    name,
+    roomCode: undefined,
+    pendingRequest: undefined,
+    sent,
+    send: (msg) => {
+      sent.push(msg)
+    },
+    close: () => undefined,
+  }
+}
+
+function statuses(conn: FakeConn): { id: string; available: boolean }[] {
+  return conn.sent.flatMap((m) =>
+    m.type === 'chat:file-status' ? [{ id: m.id, available: m.available }] : [],
+  )
+}
+
+function service(budgetBytes = 10_000_000) {
+  const logger: Logger = { event: () => undefined }
+  const rooms = new RoomManager({
+    maxRooms: 10,
+    roomIdleTtlMs: 60_000,
+    hostSecretKey: KEY,
+    restoreWindowMs: 0,
+    uptimeMs: () => 0,
+    logger,
+  })
+  const budget = new ContentBudget(budgetBytes)
+  const chat = new ChatService(rooms, budget, logger)
+  const unavailable: string[] = []
+  chat.events.fileUnavailable.add((_room, id) => unavailable.push(id))
+  const removed: number[] = []
+  rooms.events.connectionRemoved.add((_room, _member, conn) => removed.push(conn.id))
+
+  const ana = fakeConn('Ana')
+  rooms.create(ana, undefined)
+  const code = ana.roomCode ?? ''
+  const join = (name: string, clientId?: string): FakeConn => {
+    const c = fakeConn(name, clientId)
+    rooms.join(c, code, undefined)
+    return c
+  }
+  const roomOf = (): Room => {
+    const r = rooms.getRoom(code)
+    if (!r) throw new Error('room is gone')
+    return r
+  }
+  return { rooms, chat, budget, unavailable, removed, ana, code, join, roomOf }
+}
+
+describe('ChatService files', () => {
+  it('sendFile is idempotent by id', () => {
+    const { chat, ana, join, roomOf } = service()
+    const ben = join('Ben')
+    const id = msgId()
+    expect(chat.sendFile(ben, id, fileMeta())).toEqual({ ok: true })
+    const anaSeen = ana.sent.length
+    ben.sent.length = 0
+
+    expect(chat.sendFile(ben, id, fileMeta())).toEqual({ ok: true })
+    expect(roomOf().messages.filter((m) => m.id === id)).toHaveLength(1)
+    expect(ana.sent).toHaveLength(anaSeen)
+    expect(ben.sent).toHaveLength(1)
+    expect(ben.sent[0]).toMatchObject({ type: 'chat:message', message: { id, file: fileMeta() } })
+  })
+
+  it('refuses an id already used by someone else or by a text message', () => {
+    const { chat, ana, join } = service()
+    const ben = join('Ben')
+    const fileId = msgId()
+    chat.sendFile(ben, fileId, fileMeta())
+    expect(chat.sendFile(ana, fileId, fileMeta())).toMatchObject({ ok: false, code: 'forbidden' })
+    const textId = msgId()
+    chat.send(ben, textId, 'hi')
+    expect(chat.sendFile(ben, textId, fileMeta())).toMatchObject({ ok: false, code: 'forbidden' })
+  })
+
+  it('keeps a reply link on a file message', () => {
+    const { chat, ana, join, roomOf } = service()
+    const ben = join('Ben')
+    const question = msgId()
+    chat.send(ana, question, 'send me the log')
+    const id = msgId()
+    chat.sendFile(ben, id, fileMeta('app.log'), question)
+    expect(roomOf().messageIndex.get(id)?.replyTo).toBe(question)
+  })
+
+  it('claim ignores other members files, text messages, deleted messages and unknown ids', () => {
+    const { chat, ana, join, roomOf } = service()
+    const ben = join('Ben')
+    const cat = join('Cat')
+
+    const catsFile = msgId()
+    chat.sendFile(cat, catsFile, fileMeta())
+    const text = msgId()
+    chat.send(ben, text, 'just text')
+    const deletedFile = msgId()
+    chat.sendFile(ben, deletedFile, fileMeta())
+    chat.delete(ben, deletedFile)
+
+    for (const c of [ana, ben, cat]) c.sent.length = 0
+    expect(chat.claim(ben, [catsFile, text, deletedFile, msgId()])).toEqual({ ok: true })
+
+    for (const c of [ana, ben, cat]) expect(statuses(c)).toEqual([])
+    expect(chat.isAvailable(roomOf(), catsFile)).toBe(cat)
+    expect(chat.isAvailable(roomOf(), text)).toBeUndefined()
+    expect(chat.isAvailable(roomOf(), deletedFile)).toBeUndefined()
+  })
+
+  it('claim by a member who is not in a room fails', () => {
+    const { chat } = service()
+    expect(chat.claim(fakeConn('Loner'), [msgId()])).toMatchObject({
+      ok: false,
+      code: 'not_in_room',
+    })
+  })
+
+  it('claim does not announce a file that is already available', () => {
+    const { chat, ana, join } = service()
+    const ben = join('Ben')
+    const id = msgId()
+    chat.sendFile(ben, id, fileMeta())
+    ana.sent.length = 0
+    chat.claim(ben, [id])
+    expect(statuses(ana)).toEqual([])
+  })
+
+  it('deleting a file message clears its holder and fires fileUnavailable', () => {
+    const { chat, unavailable, join, roomOf } = service()
+    const ben = join('Ben')
+    const id = msgId()
+    chat.sendFile(ben, id, fileMeta())
+    expect(chat.isAvailable(roomOf(), id)).toBe(ben)
+
+    chat.delete(ben, id)
+    expect(chat.isAvailable(roomOf(), id)).toBeUndefined()
+    expect(unavailable).toEqual([id])
+    // The placeholder no longer tells what the file was.
+    expect(roomOf().messageIndex.get(id)?.file).toBeUndefined()
+  })
+
+  it('file name bytes count toward the content budget', () => {
+    const { chat, budget, join } = service()
+    const ben = join('Ben')
+    const file = fileMeta('héllo wörld.txt')
+    const id = msgId()
+    chat.sendFile(ben, id, file)
+    const expected = utf8ByteLength(file.name) + utf8ByteLength(file.type) + file.sha256.length
+    expect(budget.usedBytes).toBe(expected)
+    expect(utf8ByteLength(file.name)).toBeGreaterThan(file.name.length)
+
+    chat.delete(ben, id)
+    expect(budget.usedBytes).toBe(0)
+  })
+
+  it('refuses a file message that no longer fits the budget', () => {
+    const { chat, budget, join, roomOf } = service(10)
+    const ben = join('Ben')
+    expect(chat.sendFile(ben, msgId(), fileMeta())).toMatchObject({
+      ok: false,
+      code: 'server_full',
+    })
+    expect(budget.usedBytes).toBe(0)
+    expect(roomOf().messages).toHaveLength(0)
+  })
+
+  it('leaving with the only tab that holds a file makes it unavailable, other tabs of the member stay', () => {
+    const { chat, rooms, ana, join, unavailable, roomOf } = service()
+    const benId = randomUUID()
+    const benA = join('Ben', benId)
+    const benB = join('Ben', benId)
+    const id = msgId()
+    chat.sendFile(benA, id, fileMeta())
+    for (const c of [ana, benB]) c.sent.length = 0
+
+    rooms.leave(benA)
+    expect(chat.isAvailable(roomOf(), id)).toBeUndefined()
+    expect(unavailable).toEqual([id])
+    for (const c of [ana, benB]) expect(statuses(c)).toEqual([{ id, available: false }])
+    expect(roomOf().members.get(deriveMemberId(roomOf().code, benId))?.connections.size).toBe(1)
+  })
+
+  it('files of a removed member become unavailable', () => {
+    const { chat, rooms, ana, join, unavailable, roomOf } = service()
+    const ben = join('Ben')
+    const id = msgId()
+    chat.sendFile(ben, id, fileMeta())
+    ana.sent.length = 0
+    const benMemberId = deriveMemberId(roomOf().code, ben.clientId ?? '')
+
+    expect(rooms.remove(ana, benMemberId, false)).toEqual({ ok: true })
+    expect(unavailable).toEqual([id])
+    expect(statuses(ana)).toEqual([{ id, available: false }])
+  })
+
+  it('a deleted room fires connectionRemoved for every connection and fileUnavailable for held files', () => {
+    const { chat, rooms, ana, join, unavailable, removed } = service()
+    const benId = randomUUID()
+    const benA = join('Ben', benId)
+    const benB = join('Ben', benId)
+    const id = msgId()
+    chat.sendFile(benA, id, fileMeta())
+
+    expect(rooms.deleteRoom(ana)).toEqual({ ok: true })
+    expect(removed.sort()).toEqual([ana.id, benA.id, benB.id].sort())
+    expect(unavailable).toEqual([id])
+    // The room has ended; nobody is told about a file in it.
+    expect(statuses(benB)).toEqual([])
+  })
+
+  it('joining another room goes through leaving the current one', () => {
+    const { chat, rooms, ana, join, unavailable, removed } = service()
+    const ben = join('Ben')
+    const id = msgId()
+    chat.sendFile(ben, id, fileMeta())
+
+    expect(rooms.create(ben, undefined)).toEqual({ ok: true })
+    expect(removed).toContain(ben.id)
+    expect(unavailable).toEqual([id])
+    expect(statuses(ana)).toEqual([{ id, available: false }])
+  })
+
+  it('a disconnect fires connectionRemoved once', () => {
+    const { rooms, join, removed } = service()
+    const ben = join('Ben')
+    rooms.disconnect(ben)
+    rooms.disconnect(ben)
+    expect(removed).toEqual([ben.id])
   })
 })
