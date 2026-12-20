@@ -211,6 +211,24 @@ test('a download can be cancelled', async ({ browser }) => {
   expect(saved).toBe(false)
 })
 
+test('chat export lists a shared file as text', async ({ browser }) => {
+  const { ana, ben } = await twoPeople(browser)
+  await pickFiles(ana, 'chat-attach', [notes])
+  await expect(ben.getByTestId('file-card')).toBeVisible()
+
+  await ben.getByTestId('activity-export').click()
+  const downloading = ben.waitForEvent('download')
+  await ben
+    .getByTestId('export-menu')
+    .getByRole('menuitem', { name: /Markdown/ })
+    .click()
+  const markdown = readFileSync(await (await downloading).path(), 'utf8')
+
+  expect(markdown).toContain('\u{1F4CE} notes.txt (18 B)')
+  // The contents are never part of the export.
+  expect(markdown).not.toContain('some notes for Ben')
+})
+
 test('your own card says no longer available after you reload', async ({ browser }) => {
   const { ana, ben } = await twoPeople(browser)
   await pickFiles(ana, 'chat-attach', [notes])

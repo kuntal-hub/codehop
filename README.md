@@ -2,7 +2,8 @@
 
 Instant text/code sharing rooms: chat plus shared editor tabs, joined by code, link or QR code.
 No accounts and no database: everything lives in the server's memory and disappears with the room.
-See [SPEC.md](SPEC.md) for the full specification.
+Files shared in chat are the exception to "in the server's memory": they never reach the server's
+memory or disk at all (see [Files in chat](#files-in-chat)). See [SPEC.md](SPEC.md) for the full specification.
 
 - **Frontend:** React SPA (`apps/web`), deployed as static files to Vercel or Netlify.
 - **Backend:** Node 22 HTTP + WebSocket server (`apps/server`), deployed to Render's free tier.
@@ -52,6 +53,49 @@ service is asleep, and it works offline.
 - **Clearing it:** **Discard** (in Settings, or from the command palette) deletes all solo tabs
   from this device. Clearing the site's data in the browser does the same, and also removes the
   offline copy of the app.
+
+## Files in chat
+
+In a room you can share a file in chat: the paperclip in the chat box, dragging a file onto the
+chat panel, pasting a file into the chat box, or **Share a file in chat…** in the command palette.
+Everyone sees a card with the file's name and size and can download it. Any file type, up to 25 MB,
+at most 5 files at a time.
+
+**Codehop never stores a file.** The file stays in the sender's open page and goes straight to
+each person who downloads it. The server only introduces the two browsers to each other and keeps
+the card (name, size, type and a fingerprint), the same way it keeps chat text. The file itself is
+checked against the fingerprint after it arrives, and discarded if it doesn't match.
+
+- **Sender must stay:** the file is available while the sender's page is open and in the room. If
+  they close it, reload or leave, the card says "No longer available" and they have to share the
+  file again. **Stop sharing** removes the card for everyone.
+- **Browser to browser (WebRTC):** the normal path. It is fast and uses none of the server's
+  bandwidth. The two browsers use a STUN server to find a route to each other. By default that is
+  Cloudflare's public one (`stun:stun.cloudflare.com:3478`), which only helps with connecting and
+  never sees the file. Set `VITE_STUN_URLS` (comma-separated, see below) to use other STUN servers,
+  or leave it empty to use none. Codehop can't run its own STUN or TURN server on Render's free
+  tier.
+- **Your IP address:** two browsers that connect directly can see each other's IP addresses. This
+  only happens between a downloader and the person who shared that file, never between everyone
+  in the room. If that matters to you, don't share or download files.
+- **Through Codehop's server (fallback):** if a direct connection can't be made within 10 seconds
+  (strict firewalls, some mobile networks) or breaks, the download starts over through the server,
+  which passes the bytes along a piece at a time without keeping them: no file content, name or size
+  is logged. The pieces are encrypted in the two browsers, so the server cannot read them, and the
+  card says "via Codehop's server, encrypted". The server limits relays to 20 at a time (4 per IP
+  address) and closes any that stall.
+- **An honest limit:** the two browsers agree on the encryption key through Codehop's server, the
+  same way WebRTC's own encryption is set up. So the encryption keeps the server from reading or
+  keeping what it passes along as it is built, but it would not stop a server that had been changed
+  to tamper with that key exchange. There is no separate check between the two people.
+- **Secure pages only:** sharing needs the browser's Web Crypto, which exists only on HTTPS pages
+  and `localhost`. On a plain `http://` address (such as the phone-on-the-LAN testing above) the
+  paperclip, drop target and palette entry are turned off, and **Download** is disabled, with
+  "Sharing files needs a secure (https) page." The deployed site is HTTPS, so this only matters in
+  local testing.
+- **Exports:** a chat export lists a shared file as a line of text such as `📎 notes.txt (12 B)`.
+  The file itself is never part of an export, and importing an export brings that line back as a
+  plain text message.
 
 ## Deploying
 
@@ -185,9 +229,10 @@ itself after 10 minutes so it doesn't. Render's **Events** tab shows when the se
 
 **Web** (`apps/web`, set in Vercel/Netlify):
 
-| Variable          | Default                     | Meaning                                                       |
-| ----------------- | --------------------------- | ------------------------------------------------------------- |
-| `VITE_SERVER_URL` | `http://<page's host>:8787` | Backend URL, e.g. `https://codehop-server-ab12.onrender.com`. |
+| Variable          | Default                         | Meaning                                                                                         |
+| ----------------- | ------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `VITE_SERVER_URL` | `http://<page's host>:8787`     | Backend URL, e.g. `https://codehop-server-ab12.onrender.com`.                                   |
+| `VITE_STUN_URLS`  | `stun:stun.cloudflare.com:3478` | STUN servers for direct file transfers, comma-separated. Empty means none. See "Files in chat". |
 
 ## Troubleshooting
 

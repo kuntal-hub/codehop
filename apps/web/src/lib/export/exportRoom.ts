@@ -3,6 +3,7 @@ import {
   canExport,
   exportFileName,
   exportableSettings,
+  fileMessageText,
   roomJson,
   roomMarkdown,
   soloExportFileName,
@@ -55,7 +56,8 @@ export function collectExport(now = Date.now()): RoomExport | null {
       .map((m) => ({
         id: m.id,
         authorName: m.authorName,
-        text: m.text,
+        // A file message has no text; the export keeps a line about it, never the file itself.
+        text: m.file ? fileMessageText(m.file) : m.text,
         createdAt: m.createdAt,
         ...(m.editedAt !== undefined ? { editedAt: m.editedAt } : {}),
         ...(m.system === true ? { system: true as const } : {}),
