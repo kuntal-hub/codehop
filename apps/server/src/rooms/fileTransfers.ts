@@ -18,6 +18,8 @@ interface Transfer {
   /** The file's declared size, which the relay holds both sides to. */
   readonly size: number
   lastActivity: number
+  /** An answer was forwarded: setup is over, so being quiet no longer means it is stuck. */
+  answered: boolean
   relaying: boolean
   /** When this transfer's relay tickets were issued (they are not re-issued while valid). */
   ticketsIssuedAt: number | undefined
@@ -47,7 +49,7 @@ const ok: Result = { ok: true }
  * signaling frames, and hands out the tickets for the encrypted relay.
  *
  * Transfers live in memory, are keyed by a client-chosen transfer id, and end as soon as either
- * side finishes or leaves, the file stops being available, or nothing happens for a while.
+ * side finishes or leaves, the file stops being available, or setup (up to the answer) goes quiet.
  */
 export class FileTransferService {
   private readonly transfers = new Map<string, Transfer>()
@@ -104,6 +106,7 @@ export class FileTransferService {
       requester: conn,
       size,
       lastActivity: this.now(),
+      answered: false,
       relaying: false,
       ticketsIssuedAt: undefined,
       tickets: [],
@@ -118,6 +121,9 @@ export class FileTransferService {
     const found = this.participant(conn, transferId)
     if (!found.ok) return found.result
     found.transfer.lastActivity = this.now()
+    // A direct download sends no more signaling once its data channel is open, and may take
+    // longer than the setup timeout: from here the transfer ends only by done, cancel or leaving.
+    if (signal.kind === 'answer') found.transfer.answered = true
     found.other.send({ type: 'file:signal', transferId, signal })
     return ok
   }
@@ -243,7 +249,7 @@ export class FileTransferService {
   private sweep(): void {
     const now = this.now()
     for (const t of [...this.transfers.values()]) {
-      if (!t.relaying && now - t.lastActivity >= FILE_LIMITS.setupTimeoutMs) {
+      if (!t.relaying && !t.answered && now - t.lastActivity >= FILE_LIMITS.setupTimeoutMs) {
         this.end(t, 'failed')
         this.logger.event('file.timed_out', { transfers: this.transfers.size })
       }

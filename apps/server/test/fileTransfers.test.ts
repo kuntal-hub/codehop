@@ -368,6 +368,26 @@ describe('FileTransferService', () => {
     })
   })
 
+  it('a transfer whose answer was forwarded is not dropped by the setup timeout', () => {
+    const { transfers, join, share } = fresh()
+    const ben = join('Ben')
+    const cat = join('Cat')
+    const transferId = uid()
+    transfers.request(cat, share(ben), transferId)
+    transfers.signal(cat, transferId, { kind: 'offer', sdp: 'v=0' })
+    transfers.signal(ben, transferId, { kind: 'answer', sdp: 'v=0' })
+
+    // A direct download can take longer than setup; no more signaling is needed once it runs.
+    vi.advanceTimersByTime(FILE_LIMITS.setupTimeoutMs * 3)
+    expect(cancels(ben)).toEqual([])
+    expect(cancels(cat)).toEqual([])
+
+    // It still ends normally, and the relay fallback still works.
+    expect(transfers.relay(cat, transferId)).toEqual({ ok: true })
+    expect(transfers.done(cat, transferId)).toEqual({ ok: true })
+    expect(frames(ben, 'file:done')).toEqual([{ type: 'file:done', transferId }])
+  })
+
   it('a transfer whose relay is running is kept until the relay ends', () => {
     const { transfers, join, share } = fresh()
     const ben = join('Ben')
