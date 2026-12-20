@@ -9,8 +9,13 @@ const MAX_NAME_CHARS = 255
 /** Longest extension kept whole when a name is cut. */
 const MAX_EXTENSION_CHARS = 20
 
+/**
+ * C0/C1 controls, and invisible format characters (\p{Cf}): zero-width characters, and the
+ * bidirectional overrides and isolates (U+202A-U+202E, U+2066-U+2069) that make
+ * "invoice<RLO>fdp.exe" display as "invoiceexe.pdf".
+ */
 // eslint-disable-next-line no-control-regex
-const FILE_CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/g
+const FILE_CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\p{Cf}]/gu
 
 /** Cuts to `max` UTF-16 units without leaving half of a surrogate pair at the end. */
 function cutEnd(text: string, max: number): string {

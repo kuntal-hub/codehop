@@ -21,6 +21,33 @@ describe('sanitizeFileName', () => {
     expect(sanitizeFileName('../../etc/passwd')).toBe('passwd')
   })
 
+  it('strips invisible and bidirectional format characters', () => {
+    // A right-to-left override makes "invoice\u202Efdp.exe" display as "invoiceexe.pdf".
+    expect(sanitizeFileName('invoice\u202Efdp.exe')).toBe('invoicefdp.exe')
+    for (const ch of [
+      '\u200B',
+      '\u200C',
+      '\u200D',
+      '\u200E',
+      '\u200F',
+      '\u202A',
+      '\u202B',
+      '\u202C',
+      '\u202D',
+      '\u202E',
+      '\u2066',
+      '\u2067',
+      '\u2068',
+      '\u2069',
+      '\uFEFF',
+    ]) {
+      expect(sanitizeFileName(`a${ch}b.txt`)).toBe('ab.txt')
+    }
+    expect(sanitizeFileName('\u202E\u200B')).toBe('file')
+    // Ordinary non-ASCII names are untouched.
+    expect(sanitizeFileName('résumé 日本語 \u{1F600}.pdf')).toBe('résumé 日本語 \u{1F600}.pdf')
+  })
+
   it('keeps the extension when cutting to 255', () => {
     const out = sanitizeFileName('a'.repeat(400) + '.tar.gz')
     expect(out.length).toBe(255)
@@ -78,6 +105,8 @@ describe('chatFileSchema', () => {
   it('refuses names that are not sanitized and long types', () => {
     expect(chatFileSchema.safeParse({ ...ok, name: '../a.txt' }).success).toBe(false)
     expect(chatFileSchema.safeParse({ ...ok, name: '' }).success).toBe(false)
+    expect(chatFileSchema.safeParse({ ...ok, name: 'invoice\u202Efdp.exe' }).success).toBe(false)
+    expect(chatFileSchema.safeParse({ ...ok, name: 'a\u200Bb.txt' }).success).toBe(false)
     expect(chatFileSchema.safeParse({ ...ok, type: 'x'.repeat(101) }).success).toBe(false)
   })
 })
