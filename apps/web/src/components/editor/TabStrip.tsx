@@ -34,7 +34,8 @@ export function TabStrip() {
       <div
         role="tablist"
         aria-label="Editor tabs"
-        className="no-scrollbar flex min-w-0 flex-1 items-stretch overflow-x-auto"
+        // scroll-pr: a tab scrolled into view stops clear of the pinned buttons (2 × w-9).
+        className="no-scrollbar flex min-w-0 flex-1 scroll-pr-18 items-stretch overflow-x-auto"
       >
         {tabs.map((tab) => (
           <EditorTab
@@ -59,35 +60,39 @@ export function TabStrip() {
             <NewFileInput className="w-full" />
           </div>
         )}
-        <Tooltip content={full ? `At most ${String(LIMITS.maxTabs)} tabs` : 'New tab'}>
-          <button
-            type="button"
-            aria-label="New tab"
-            disabled={full}
-            onMouseDown={(e) => {
-              // Keep the name box open (it would cancel on blur) when + is pressed again.
-              if (naming) e.preventDefault()
-            }}
-            onClick={() => {
-              startNewFile('tabs')
-            }}
-            className="text-tab-fg hover:text-tab-active-fg flex w-9 shrink-0 items-center justify-center disabled:opacity-40"
-          >
-            <Codicon name="add" />
-          </button>
-        </Tooltip>
-        <Tooltip content={full ? `At most ${String(LIMITS.maxTabs)} tabs` : 'Open File…'}>
-          <button
-            type="button"
-            aria-label="Open file"
-            data-testid="tabstrip-open-file"
-            disabled={full}
-            onClick={pickAndOpenFiles}
-            className="text-tab-fg hover:text-tab-active-fg flex w-9 shrink-0 items-center justify-center disabled:opacity-40"
-          >
-            <Codicon name="folder-opened" />
-          </button>
-        </Tooltip>
+        {/* Pinned to the strip's right edge once the tabs overflow (tabs scroll under it), so a
+            narrow screen never shows these buttons cut in half or scrolled out of reach. */}
+        <div className="bg-tabs sticky right-0 z-10 flex shrink-0 items-stretch">
+          <Tooltip content={full ? `At most ${String(LIMITS.maxTabs)} tabs` : 'New tab'}>
+            <button
+              type="button"
+              aria-label="New tab"
+              disabled={full}
+              onMouseDown={(e) => {
+                // Keep the name box open (it would cancel on blur) when + is pressed again.
+                if (naming) e.preventDefault()
+              }}
+              onClick={() => {
+                startNewFile('tabs')
+              }}
+              className="text-tab-fg hover:text-tab-active-fg flex w-9 shrink-0 items-center justify-center disabled:opacity-40"
+            >
+              <Codicon name="add" />
+            </button>
+          </Tooltip>
+          <Tooltip content={full ? `At most ${String(LIMITS.maxTabs)} tabs` : 'Open File…'}>
+            <button
+              type="button"
+              aria-label="Open file"
+              data-testid="tabstrip-open-file"
+              disabled={full}
+              onClick={pickAndOpenFiles}
+              className="text-tab-fg hover:text-tab-active-fg flex w-9 shrink-0 items-center justify-center disabled:opacity-40"
+            >
+              <Codicon name="folder-opened" />
+            </button>
+          </Tooltip>
+        </div>
       </div>
       {active && (
         <EditorActions
