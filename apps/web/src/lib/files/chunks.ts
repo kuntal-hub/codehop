@@ -21,7 +21,13 @@ export function decodeHeader(s: string): Header | null {
   if (typeof raw !== 'object' || raw === null) return null
   const { messageId, size, sha256 } = raw as Record<string, unknown>
   if (typeof messageId !== 'string' || messageId === '') return null
-  if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 1 || size > LIMITS.maxFileBytes) return null
+  if (
+    typeof size !== 'number' ||
+    !Number.isSafeInteger(size) ||
+    size < 1 ||
+    size > LIMITS.maxFileBytes
+  )
+    return null
   if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) return null
   return { messageId, size, sha256 }
 }

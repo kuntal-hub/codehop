@@ -59,12 +59,20 @@ function nonce(counter: number): Uint8Array<ArrayBuffer> {
   return iv
 }
 
-export function encryptChunk(key: CryptoKey, counter: number, data: ArrayBuffer): Promise<ArrayBuffer> {
+export function encryptChunk(
+  key: CryptoKey,
+  counter: number,
+  data: ArrayBuffer,
+): Promise<ArrayBuffer> {
   return crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce(counter) }, key, data)
 }
 
 /** Rejects if the chunk was altered or arrives under the wrong counter. */
-export function decryptChunk(key: CryptoKey, counter: number, data: ArrayBuffer): Promise<ArrayBuffer> {
+export function decryptChunk(
+  key: CryptoKey,
+  counter: number,
+  data: ArrayBuffer,
+): Promise<ArrayBuffer> {
   if (data.byteLength < TAG_BYTES) return Promise.reject(new Error('Chunk too short.'))
   return crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce(counter) }, key, data)
 }
