@@ -48,5 +48,7 @@ test('do not disturb keeps notifications in the list without a toast', async ({ 
 
   await send(ana, 'quiet please')
   await expect(bell).toContainText('1')
-  await expect(ben.locator('[data-sonner-toast]').filter({ hasText: 'quiet please' })).toHaveCount(0)
+  await expect(ben.locator('[data-sonner-toast]').filter({ hasText: 'quiet please' })).toHaveCount(
+    0,
+  )
 })
