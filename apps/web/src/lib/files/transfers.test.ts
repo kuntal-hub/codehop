@@ -409,13 +409,36 @@ describe('downloading', () => {
     expect(download('a')?.status).toBe('connecting')
     expect(download('b')).toMatchObject({ status: 'failed', error: 'Download failed. Try again.' })
     expect(download('c')?.status).toBe('waiting')
-    // The server never registered it: nothing to cancel.
-    expect(sentOf('file:cancel')).toEqual([])
+    // The refusal names no transfer, so this may be the wrong download: cancelling it frees the
+    // server's slot and the holder's (the server ignores a cancel for a transfer it never had).
+    expect(sentOf('file:cancel')).toEqual([
+      { type: 'file:cancel', transferId: transferOf('b'), reason: 'failed' },
+    ])
 
     fileRequestRefused()
     expect(download('c')?.status).toBe('failed')
+    expect(sentOf('file:cancel')).toHaveLength(2)
     fileRequestRefused()
     expect(download('a')?.status).toBe('connecting')
+    expect(sentOf('file:cancel')).toHaveLength(2)
+  })
+
+  it('a refusal never fails a download whose file is already unavailable', async () => {
+    await addCards('a', 'b')
+    startDownload('a')
+    startDownload('b')
+    // A's holder left: the card says so, though the download hasn't been told yet.
+    useChat.setState((s) => ({
+      messages: s.messages.map((m) => (m.id === 'a' ? { ...m, fileAvailable: false } : m)),
+    }))
+
+    fileRequestRefused()
+
+    expect(download('a')?.status).toBe('waiting')
+    expect(download('b')).toMatchObject({ status: 'failed' })
+    expect(sentOf('file:cancel')).toEqual([
+      { type: 'file:cancel', transferId: transferOf('b'), reason: 'failed' },
+    ])
   })
 
   it('file:cancel from the holder fails the download; releaseFile aborts its uploads', async () => {

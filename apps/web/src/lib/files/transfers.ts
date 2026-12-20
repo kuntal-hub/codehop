@@ -661,12 +661,14 @@ export function fileUnavailable(messageId: string): void {
 /**
  * The server refused a `file:request` (a `room:error`, which carries no transfer id). It answers
  * requests in order and only refusals get a reply, so this fails the oldest download the holder
- * hasn't answered yet. It never became a transfer: there is nothing to cancel.
+ * hasn't answered yet, and whose file isn't already known to be gone (that card has its own
+ * state). The refusal may belong to another request, so the download is cancelled on the server
+ * too: its slot and the holder's are freed (a cancel for a transfer the server never had is ignored).
  */
 export function fileRequestRefused(): void {
-  for (const download of downloads.values()) {
-    if (download.unanswered) {
-      download.fail(CANCEL_ERRORS.failed)
+  for (const [messageId, download] of downloads) {
+    if (download.unanswered && availableCard(messageId) !== undefined) {
+      download.fail(CANCEL_ERRORS.failed, 'failed')
       return
     }
   }
