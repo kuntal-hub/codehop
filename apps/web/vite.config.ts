@@ -24,6 +24,8 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         skipWaiting: false,
         clientsClaim: false,
+        // Notification clicks (Android shows notifications through the worker).
+        importScripts: ['sw-notify.js'],
       },
     }),
   ],

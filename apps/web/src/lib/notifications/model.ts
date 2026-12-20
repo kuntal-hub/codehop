@@ -6,14 +6,7 @@ import type { ChatMessage } from '@codehop/shared'
  */
 
 export type NotificationKind =
-  | 'invite'
-  | 'join-request'
-  | 'chat'
-  | 'reply'
-  | 'file'
-  | 'host'
-  | 'room-ended'
-  | 'people'
+  'invite' | 'join-request' | 'chat' | 'reply' | 'file' | 'host' | 'room-ended' | 'people'
 
 export interface NotificationEntry {
   id: string
