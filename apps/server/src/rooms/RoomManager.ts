@@ -201,13 +201,16 @@ export class RoomManager {
       })
       return ok
     }
-    this.cancelRequest(conn)
-    this.leaveCurrentRoom(conn)
-
+    // Refused before leaving the current room: a full room must not cost someone (accepting an
+    // invite, joining one of their people) the room they are in. Leaving another room doesn't
+    // change this room's count.
     const alreadyOnline = existing !== undefined && isOnline(existing)
     if (!alreadyOnline && this.onlineCount(room) >= room.settings.maxParticipants) {
       return { ok: false, code: 'full', message: 'This room is full.' }
     }
+
+    this.cancelRequest(conn)
+    this.leaveCurrentRoom(conn)
 
     // Members coming back (refresh, reconnect, second tab) and invited people never need approval.
     if (existing === undefined && room.settings.joinMode === 'ask' && !invited) {

@@ -6,8 +6,8 @@ export interface EditorHandle {
   getSelectedText(): string
   focus(): void
   lineCount(): number
-  /** Scrolls to a line (1-based), puts the cursor at its start and focuses the editor. */
-  revealLine(line: number): void
+  /** Scrolls to a line (1-based), puts the cursor at its start and (unless `focus` is false) focuses the editor. */
+  revealLine(line: number, focus?: boolean): void
 }
 
 let current: EditorHandle | null = null
@@ -47,18 +47,38 @@ let pendingReveal = 0
 /**
  * Shows `line` of a tab once its editor is on screen and its text has loaded (switching tabs mounts
  * a new editor, and the text arrives a moment later). Gives up after a few seconds.
+ *
+ * The editor only takes the focus if nothing else did meanwhile: someone who has moved on (to the
+ * next new-file name box, the chat, the terminal) keeps typing where they are.
  */
 export function revealWhenReady(tabId: string, line: number): void {
   const ticket = ++pendingReveal
   const deadline = Date.now() + 4000
+  let focusMoved = false
+  const onFocusIn = (e: FocusEvent) => {
+    if (!isInEditor(e.target)) focusMoved = true
+  }
+  document.addEventListener('focusin', onFocusIn, true)
+  const done = () => {
+    document.removeEventListener('focusin', onFocusIn, true)
+  }
   const attempt = () => {
-    if (ticket !== pendingReveal) return
+    if (ticket !== pendingReveal) {
+      done()
+      return
+    }
     const editor = current
     if (editor?.tabId === tabId && editor.lineCount() >= line) {
-      editor.revealLine(line)
+      done()
+      editor.revealLine(line, !focusMoved)
       return
     }
     if (Date.now() < deadline) setTimeout(attempt, 50)
+    else done()
   }
   attempt()
+}
+
+function isInEditor(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('.monaco-editor, .cm-editor') !== null
 }

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
 import { isValidRoomCode } from '@codehop/shared'
 import type { ServerConfig } from '../src/config'
-import { ORIGIN, sleep, startServer, TestClient, type TestServer } from './helpers'
+import { ORIGIN, sleep, startServer, TestClient, testId, type TestServer } from './helpers'
 
 let server: TestServer | undefined
 const clients: TestClient[] = []
@@ -153,6 +153,26 @@ describe('create and join', () => {
     await ben.joinRoom(state.code)
     const cat = await client('Cat')
     expect((await cat.joinExpectError(state.code)).code).toBe('full')
+  })
+
+  it('keeps someone in their room when the room they try to join is full', async () => {
+    await boot()
+    const ana = await client('Ana')
+    const { state: full } = await ana.createRoom({ maxParticipants: 2 })
+    const ben = await client('Ben')
+    await ben.joinRoom(full.code)
+
+    const cat = await client('Cat')
+    const { state: own } = await cat.createRoom()
+    const dee = await client('Dee')
+    await dee.joinRoom(own.code)
+    await cat.next('member:joined')
+
+    expect((await cat.joinExpectError(full.code)).code).toBe('full')
+    // Still in her own room: nobody saw her leave, and her messages reach it.
+    await dee.expectNone('member:left')
+    cat.send({ type: 'chat:send', id: testId(), text: 'still here' })
+    expect((await dee.next('chat:message')).message.text).toBe('still here')
   })
 
   it('refuses creation when MAX_ROOMS is reached', async () => {

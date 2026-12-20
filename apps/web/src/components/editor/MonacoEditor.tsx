@@ -118,10 +118,10 @@ export default function MonacoEditor({
         editor.focus()
       },
       lineCount: () => model.getLineCount(),
-      revealLine: (line) => {
+      revealLine: (line, focus = true) => {
         editor.setPosition({ lineNumber: line, column: 1 })
         editor.revealLineInCenter(line)
-        editor.focus()
+        if (focus) editor.focus()
       },
     })
     return () => {

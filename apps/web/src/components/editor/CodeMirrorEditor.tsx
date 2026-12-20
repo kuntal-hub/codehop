@@ -56,13 +56,13 @@ export default function CodeMirrorEditor({ tabDoc, language, readOnly, theme }: 
         view.focus()
       },
       lineCount: () => view.state.doc.lines,
-      revealLine: (line) => {
+      revealLine: (line, focus = true) => {
         const pos = view.state.doc.line(Math.min(line, view.state.doc.lines)).from
         view.dispatch({
           selection: { anchor: pos },
           effects: EditorView.scrollIntoView(pos, { y: 'center' }),
         })
-        view.focus()
+        if (focus) view.focus()
       },
     })
     return () => {
