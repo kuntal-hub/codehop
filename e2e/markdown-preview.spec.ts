@@ -19,6 +19,33 @@ test('previews a Markdown tab live, beside the editor', async ({ page }) => {
   await expect(preview).toHaveCount(0)
 })
 
+test('toggling the preview keeps the editor: focus and undo survive', async ({ page }) => {
+  await startSolo(page)
+  await newTab(page, 'README.md')
+  await typeInEditor(page, '# Hello')
+  await page.keyboard.press('ControlOrMeta+Shift+V')
+  const preview = page.getByTestId('markdown-preview')
+  await expect(preview.locator('h1')).toHaveText('Hello')
+
+  // Still typing in the same editor.
+  await page.keyboard.type('!')
+  await expect(preview.locator('h1')).toHaveText('Hello!')
+  // Undo reaches back past the toggle.
+  await page.keyboard.press('ControlOrMeta+Z')
+  await page.keyboard.press('ControlOrMeta+Z')
+  await expect(preview.locator('h1')).toHaveCount(0)
+})
+
+test('Ctrl+Shift+V in the terminal is left alone on a Markdown tab', async ({ page }) => {
+  await startSolo(page)
+  await newTab(page, 'notes.md')
+  await page.keyboard.press('Control+Backquote')
+  await page.getByTestId('terminal-input').first().click()
+  await page.keyboard.press('ControlOrMeta+Shift+V')
+  await expect(page.getByTestId('terminal-input').first()).toBeFocused()
+  await expect(page.getByTestId('markdown-preview')).toHaveCount(0)
+})
+
 test('no preview button on other languages', async ({ page }) => {
   await startSolo(page)
   await newTab(page, 'main.ts')

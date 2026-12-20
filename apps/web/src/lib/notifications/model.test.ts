@@ -29,14 +29,22 @@ describe('notification list', () => {
     expect(list.some((e) => e.id === 'e0')).toBe(false)
   })
 
-  it('addEntry replaces an entry with the same key, keeping its read state, and moves it to the top', () => {
-    const a = entry('a', { key: 'join-1', read: true, title: 'old' })
+  it('addEntry replaces an entry with the same key and moves it to the top', () => {
+    const a = entry('a', { key: 'chat-ROOM', read: true, title: 'Ana', body: 'hi' })
     const b = entry('b')
-    const c = entry('c', { key: 'join-1', read: false, title: 'new' })
+    const c = entry('c', { key: 'chat-ROOM', read: false, title: 'Ben', body: 'hello' })
     const list = addEntry([b, a], c)
     expect(list.map((e) => e.id)).toEqual(['c', 'b'])
-    expect(list[0]?.read).toBe(true)
-    expect(list[0]?.title).toBe('new')
+    expect(list[0]?.title).toBe('Ben')
+    // Something new: unread again, even though the old entry had been seen.
+    expect(list[0]?.read).toBe(false)
+  })
+
+  it('addEntry keeps the read state when the same notification is sent again unchanged', () => {
+    // A join request re-sent when the host changes is not news.
+    const a = entry('a', { key: 'join-1', read: true, title: 'Ana wants to join', body: 'x' })
+    const again = entry('c', { key: 'join-1', read: false, title: 'Ana wants to join', body: 'x' })
+    expect(addEntry([a], again)[0]?.read).toBe(true)
   })
 
   it('counts unread entries and marks all read', () => {

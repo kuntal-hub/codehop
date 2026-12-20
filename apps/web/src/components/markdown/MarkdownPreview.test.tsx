@@ -37,6 +37,12 @@ describe('MarkdownPreview', () => {
     expect(html).toContain('data-line="3"')
   })
 
+  it('shows a hint instead of rendering a document nested too deeply to parse', () => {
+    const html = render('>'.repeat(10000) + ' x')
+    expect(html).toContain('nested too deeply to preview')
+    expect(html).not.toContain('<blockquote')
+  })
+
   it('says when the file is empty', () => {
     expect(render('')).toContain('This file is empty.')
     expect(render('  \n ')).toContain('This file is empty.')

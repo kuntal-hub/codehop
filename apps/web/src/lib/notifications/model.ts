@@ -25,10 +25,14 @@ export interface NotificationEntry {
 /** The list keeps this many entries, newest first. */
 export const MAX_ENTRIES = 50
 
-/** Adds an entry on top. One with the same key is replaced (keeping whether it was read). */
+/**
+ * Adds an entry on top. One with the same key is replaced; it stays read only if it says exactly
+ * the same thing again (a join request re-sent when the host changes), since anything else is news.
+ */
 export function addEntry(list: NotificationEntry[], entry: NotificationEntry): NotificationEntry[] {
   const same = entry.key === undefined ? undefined : list.find((e) => e.key === entry.key)
-  const next = same ? { ...entry, read: same.read } : entry
+  const unchanged = same !== undefined && same.title === entry.title && same.body === entry.body
+  const next = unchanged ? { ...entry, read: same.read } : entry
   const rest = same ? list.filter((e) => e !== same) : list
   return [next, ...rest].slice(0, MAX_ENTRIES)
 }

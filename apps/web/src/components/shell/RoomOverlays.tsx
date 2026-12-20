@@ -37,7 +37,10 @@ function useGlobalShortcuts(): void {
       if (shortcut.id === 'toggleWordWrap' && typingOutsideEditor(e.target)) return
       // Ctrl+Shift+V is the browser's paste-as-plain-text everywhere but on a Markdown tab.
       const active = useTabs.getState().tabs.find((t) => t.id === useTabs.getState().activeId)
-      if (shortcut.id === 'togglePreview' && active?.language !== 'markdown') return
+      if (shortcut.id === 'togglePreview') {
+        // In chat, the terminal or a name box it's a paste.
+        if (active?.language !== 'markdown' || typingOutsideEditor(e.target)) return
+      }
       e.preventDefault()
       e.stopPropagation()
       switch (shortcut.id) {

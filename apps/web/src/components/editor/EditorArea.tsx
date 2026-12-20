@@ -92,39 +92,50 @@ function EditorPane({ tab }: { tab: TabMeta }) {
     <div className="flex min-h-0 flex-1 flex-col">
       {ctx.locked && <LockBanner tab={tab} />}
       <div className="flex min-h-0 flex-1 flex-col">
-        {!preview ? (
-          editor
-        ) : touch ? (
-          // One at a time on a phone: the preview button switches between them.
-          <div className="min-h-0 flex-1">
-            <PreviewPane key={tabDoc.instance} tabDoc={tabDoc} />
-          </div>
+        {touch ? (
+          // One at a time on a phone: the preview button switches between them. The editor stays
+          // mounted (hidden), so its undo history and position survive.
+          <>
+            <div className={preview ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>{editor}</div>
+            {preview && (
+              <div className="min-h-0 flex-1">
+                <PreviewPane key={tabDoc.instance} tabDoc={tabDoc} />
+              </div>
+            )}
+          </>
         ) : (
-          <SplitWithPreview editor={editor} tabDoc={tabDoc} />
+          <EditorWithPreview editor={editor} preview={preview ? tabDoc : null} />
         )}
       </div>
     </div>
   )
 }
 
-/** Editor and preview side by side (desktop), as VS Code's "Open Preview to the Side". */
-function SplitWithPreview({ editor, tabDoc }: { editor: ReactNode; tabDoc: TabDoc }) {
-  const layout = useDefaultLayout({ id: 'markdown-preview', storage: layoutStorage })
+/**
+ * The editor, with the preview beside it when open (desktop), as VS Code's "Open Preview to the
+ * Side". The editor's panel is always there, so opening or closing the preview never remounts it.
+ */
+function EditorWithPreview({ editor, preview }: { editor: ReactNode; preview: TabDoc | null }) {
+  const layout = useDefaultLayout({ id: 'md-split', storage: layoutStorage })
   return (
     <Group
-      id="markdown-preview"
+      id="md-split"
       orientation="horizontal"
       className="min-h-0 flex-1"
       defaultLayout={layout.defaultLayout}
       onLayoutChanged={layout.onLayoutChanged}
     >
-      <Panel id="markdown-editor" minSize={160} defaultSize="50%">
+      <Panel id="md-split-editor" minSize={160} defaultSize="50%">
         {editor}
       </Panel>
-      <Separator className="bg-border hover:bg-focus data-[separator=active]:bg-focus w-px transition-colors" />
-      <Panel id="markdown-preview" minSize={160} defaultSize="50%">
-        <PreviewPane key={tabDoc.instance} tabDoc={tabDoc} />
-      </Panel>
+      {preview && (
+        <>
+          <Separator className="bg-border hover:bg-focus data-[separator=active]:bg-focus w-px transition-colors" />
+          <Panel id="md-split-preview" minSize={160} defaultSize="50%">
+            <PreviewPane key={preview.instance} tabDoc={preview} />
+          </Panel>
+        </>
+      )}
     </Group>
   )
 }
