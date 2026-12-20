@@ -42,11 +42,19 @@ import {
   toggleWordWrap,
   useEditorPrefs,
 } from '@/store/editorPrefs'
+import { clearNotifications, setDnd, useNotifications } from '@/store/notifications'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
 import { useTerminal } from '@/store/terminal'
-import { setLeaveConfirmOpen, setPaletteOpen, setShareOpen, shell, useUi } from '@/store/ui'
+import {
+  setLeaveConfirmOpen,
+  setNotificationsOpen,
+  setPaletteOpen,
+  setShareOpen,
+  shell,
+  useUi,
+} from '@/store/ui'
 import { useWorkspace } from '@/store/workspace'
 import { ensureTerminal, killAllTerminals, newTerminal } from '@/lib/terminal/sessions'
 
@@ -682,6 +690,39 @@ function PageContent({
             }}
           >
             Discard solo workspace…
+          </Item>
+        </Group>
+      )}
+
+      {!solo && (
+        <Group heading="Notifications">
+          <Item
+            value="Notifications: Show"
+            keywords={['bell', 'alerts']}
+            icon="bell"
+            onSelect={run(() => {
+              setNotificationsOpen(true)
+            })}
+          >
+            Notifications: Show
+          </Item>
+          <Item
+            value="Notifications: Clear all"
+            keywords={['bell', 'alerts']}
+            icon="clear-all"
+            onSelect={run(clearNotifications)}
+          >
+            Notifications: Clear all
+          </Item>
+          <Item
+            value="Notifications: Toggle do not disturb"
+            keywords={['bell', 'mute', 'quiet', 'dnd']}
+            icon="bell-slash"
+            onSelect={run(() => {
+              setDnd(!useNotifications.getState().dnd)
+            })}
+          >
+            Notifications: Toggle do not disturb
           </Item>
         </Group>
       )}

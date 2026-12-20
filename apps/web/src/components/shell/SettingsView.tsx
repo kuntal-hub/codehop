@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { deleteRoom, updateSettings } from '@/lib/admin'
+import { useBrowserNotifications } from '@/lib/notifications/useBrowserNotifications'
 import { discardSolo } from '@/lib/solo/soloSession'
 import { useTouchDevice } from '@/lib/useMediaQuery'
 import {
@@ -15,6 +16,7 @@ import {
   TAB_SIZES,
   useEditorPrefs,
 } from '@/store/editorPrefs'
+import { setChatPref, setDnd, useNotifications } from '@/store/notifications'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
 import { useWorkspace } from '@/store/workspace'
@@ -380,6 +382,39 @@ function SoloDangerZone() {
   )
 }
 
+const CHAT_NOTIFY = [
+  { value: 'all', label: 'All' },
+  { value: 'replies', label: 'Replies to me' },
+  { value: 'off', label: 'Off' },
+] as const
+
+/** Personal notification settings: saved in this browser. */
+function NotificationSettingsSection() {
+  const dnd = useNotifications((s) => s.dnd)
+  const chat = useNotifications((s) => s.chat)
+  const browser = useBrowserNotifications()
+  return (
+    <section data-testid="notification-settings">
+      <h3 className="text-fg-strong px-5 pb-1 text-[11px] font-bold uppercase">Notifications</h3>
+      <Row label="Browser notifications" htmlFor="setting-notify-browser">
+        <Toggle id="setting-notify-browser" checked={browser.checked} onChange={browser.toggle} />
+      </Row>
+      {browser.hint !== null && <p className="text-muted px-5 text-[11px]">{browser.hint}</p>}
+      <Row label="Chat messages" htmlFor="setting-notify-chat">
+        <Select
+          id="setting-notify-chat"
+          value={chat}
+          options={CHAT_NOTIFY}
+          onChange={setChatPref}
+        />
+      </Row>
+      <Row label="Do not disturb" htmlFor="setting-notify-dnd">
+        <Toggle id="setting-notify-dnd" checked={dnd} onChange={setDnd} />
+      </Row>
+    </section>
+  )
+}
+
 export function SettingsView() {
   const solo = useWorkspace((s) => s.mode === 'solo')
   const settings = useRoom((s) => s.info?.settings)
@@ -416,6 +451,7 @@ export function SettingsView() {
           </>
         )}
       </section>
+      {!solo && <NotificationSettingsSection />}
       <EditorSettingsSection />
       {!solo && settings && <RoomSettingsSection settings={settings} isHost={isHost} />}
       {solo && <SoloDangerZone />}
