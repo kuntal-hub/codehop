@@ -8,6 +8,7 @@ import { createCollabServer, type CollabServer } from './collab/collabServer'
 import { createControlServer } from './control/controlServer'
 import { describeClientIp } from './ip'
 import { createLogger, type Logger } from './log'
+import { createRelayServer } from './relay/relayServer'
 import { RoomManager } from './rooms/RoomManager'
 import { TabService } from './rooms/tabs'
 
@@ -65,6 +66,7 @@ export function createApp(config: ServerConfig): App {
     bootId: () => bootId,
     uptimeMs,
   })
+  const relay = createRelayServer({ transfers: control.transfers, logger })
 
   function simulateRestart(): void {
     control.disconnectAll()
@@ -130,6 +132,12 @@ export function createApp(config: ServerConfig): App {
       })
       return
     }
+    if (path === PATHS.relay) {
+      relay.wss.handleUpgrade(req, socket, head, (ws) => {
+        relay.wss.emit('connection', ws, req)
+      })
+      return
+    }
     rejectUpgrade(socket, 404, 'Not Found')
   })
 
@@ -154,6 +162,7 @@ export function createApp(config: ServerConfig): App {
       })
     },
     async close() {
+      relay.close()
       control.close()
       rooms.dispose()
       await collab.close()
