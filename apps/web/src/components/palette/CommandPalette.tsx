@@ -4,7 +4,8 @@ import { useState, type ReactNode } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { TabIcon } from '@/components/editor/TabIcon'
 import { deleteRoom } from '@/lib/admin'
-import { copyLastMessage, pickAndShareFiles } from '@/lib/chat/chatActions'
+import { copyLastMessage, FILES_INSECURE_MESSAGE, pickAndShareFiles } from '@/lib/chat/chatActions'
+import { canShareFiles } from '@/lib/files/secure'
 import { copyWithToast } from '@/lib/clipboard'
 import { roomLink } from '@/lib/config'
 import {
@@ -71,6 +72,7 @@ function Item({
   onSelect,
   value,
   keywords,
+  disabledReason,
 }: {
   /** A codicon name, or an element such as a file icon. */
   icon?: string | ReactNode
@@ -80,6 +82,8 @@ function Item({
   onSelect: () => void
   value: string
   keywords?: string[]
+  /** When set, the item can't be run, and this says why. */
+  disabledReason?: string
 }) {
   const label =
     shortcut === undefined ? null : isShortcutId(shortcut) ? shortcutLabel(shortcut, mac) : shortcut
@@ -88,12 +92,18 @@ function Item({
       value={value}
       {...(keywords ? { keywords } : {})}
       onSelect={onSelect}
-      className="data-[selected=true]:bg-focus flex h-[26px] cursor-default items-center gap-2 rounded-[3px] px-2 text-[13px] data-[selected=true]:text-white [@media(pointer:coarse)]:h-11"
+      disabled={disabledReason !== undefined}
+      className="data-[selected=true]:bg-focus flex h-[26px] cursor-default items-center gap-2 rounded-[3px] px-2 text-[13px] data-[disabled=true]:opacity-50 data-[selected=true]:text-white [@media(pointer:coarse)]:h-11"
     >
       <span className="flex w-4 justify-center">
         {typeof icon === 'string' ? <Codicon name={icon} /> : icon}
       </span>
       <span className="flex-1 truncate">{children}</span>
+      {disabledReason !== undefined && (
+        <span className="text-muted truncate text-xs" data-testid="palette-disabled-reason">
+          {disabledReason}
+        </span>
+      )}
       {label !== null && <kbd className="text-muted font-sans text-xs">{label}</kbd>}
     </Command.Item>
   )
@@ -486,6 +496,7 @@ function PageContent({
             keywords={['attach', 'upload', 'send file']}
             icon="attach"
             onSelect={run(pickAndShareFiles)}
+            {...(canShareFiles() ? {} : { disabledReason: FILES_INSECURE_MESSAGE })}
           >
             Share a file in chat…
           </Item>

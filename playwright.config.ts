@@ -56,6 +56,9 @@ export default defineConfig({
       command: 'pnpm --filter @codehop/web build && pnpm --filter @codehop/web preview',
       url: 'http://localhost:4173',
       reuseExistingServer: !isCI,
+      // No STUN servers: two local browsers connect directly with host candidates, so file
+      // transfer tests need no internet.
+      env: { VITE_STUN_URLS: '' },
       timeout: 120_000,
     },
   ],
