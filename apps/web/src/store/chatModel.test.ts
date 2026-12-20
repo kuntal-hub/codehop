@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   applyDeleted,
   applyEdited,
+  applyFileStatus,
   applyIncoming,
   mergeJoined,
   startsGroup,
@@ -47,6 +48,18 @@ describe('chat model', () => {
     const [m] = applyDeleted([msg('a')], 'a')
     expect(m).toMatchObject({ id: 'a', text: '', deleted: true })
     expect(m && 'pending' in m).toBe(false)
+  })
+
+  it('marks a file message available or not, leaving other messages alone', () => {
+    const file = { name: 'a.txt', size: 1, type: '', sha256: 'a'.repeat(64) }
+    const list = [msg('a'), msg('f', { text: '', file, fileAvailable: true })]
+    const off = applyFileStatus(list, 'f', false)
+    expect(off[1]?.fileAvailable).toBe(false)
+    expect(off[0]).toBe(list[0])
+    expect(applyFileStatus(off, 'f', true)[1]?.fileAvailable).toBe(true)
+    // Not a file message, or not in the list: nothing changes.
+    expect(applyFileStatus(list, 'a', false)).toBe(list)
+    expect(applyFileStatus(list, 'zzz', false)).toBe(list)
   })
 
   it('keeps unconfirmed local messages when rejoining', () => {

@@ -1,5 +1,7 @@
 import type { ClientMessage, ServerMessage } from '@codehop/shared'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useChat } from '@/store/chat'
 import { useConnection } from '@/store/connection'
 import { usePeople } from '@/store/people'
 import type { Person } from '@/store/peopleModel'
@@ -186,6 +188,43 @@ describe('the server session', () => {
     usePeople.setState({ people: [] })
     expect(sentOf('presence:sync')).toHaveLength(2)
     expect(useConnection.getState().status).toBe('connected')
+  })
+
+  it('applies file availability and ignores errors about ended file transfers', () => {
+    startSession()
+    h.welcome()
+    const id = '01J00000000000000000000001'
+    useChat.setState({
+      messages: [
+        {
+          id,
+          authorId: 'aaaaaaaaaaaaaaaa',
+          authorName: 'Ana',
+          text: '',
+          createdAt: 0,
+          version: 1,
+          file: { name: 'a.txt', size: 1, type: '', sha256: 'a'.repeat(64) },
+          fileAvailable: true,
+        },
+      ],
+    })
+    const receive = (m: ServerMessage) => {
+      for (const fn of h.messageFns) fn(m)
+    }
+    receive({ type: 'chat:file-status', id, available: false })
+    expect(useChat.getState().messages[0]?.fileAvailable).toBe(false)
+
+    vi.mocked(toast.error).mockClear()
+    for (const requestType of ['file:signal', 'file:done', 'file:cancel', 'file:relay']) {
+      receive({
+        type: 'room:error',
+        code: 'not_found',
+        message: 'That transfer no longer exists.',
+        requestType,
+      })
+    }
+    expect(toast.error).not.toHaveBeenCalled()
+    useChat.setState({ messages: [] })
   })
 
   it('a page hidden long enough stays stopped once the session is stopped', () => {

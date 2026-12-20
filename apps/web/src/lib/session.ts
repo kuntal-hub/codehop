@@ -14,6 +14,7 @@ import { rememberMeetings } from '@/store/people'
 import { meetingsInRoom } from '@/store/peopleModel'
 import { usePrefs } from '@/store/prefs'
 import { EMPTY_ROOM, useRoom, type RoomError } from '@/store/room'
+import { applyFileStatus } from '@/store/chatModel'
 import { applyHostChange, removeMember, roomInfoFromView, upsertMember } from '@/store/roomModel'
 import { useTabs } from '@/store/tabs'
 import { requestNavigation } from '@/store/ui'
@@ -29,6 +30,15 @@ import {
 import { HEALTH_URL } from './config'
 import { canExportNow, collectExport } from './export/exportRoom'
 import { control } from './connection'
+import {
+  abortTransfers,
+  fileUnavailable,
+  onFileCancel,
+  onFileDone,
+  onFileRequest,
+  onFileSignal,
+  onRelayTicket,
+} from './files/transfers'
 import { clearRoomSession, loadRoomSession, saveRoomSession } from './identity'
 import { startLifecycle } from './lifecycle'
 import {
@@ -83,6 +93,8 @@ export function startSession(): void {
   void fetch(HEALTH_URL, { cache: 'no-store' }).catch(() => undefined)
   stopRunning = [
     control.onStatus((status) => {
+      // The server forgets a connection's file transfers when it drops.
+      if (status !== 'connected') abortTransfers()
       const now = Date.now()
       useConnection.setState((s) => ({
         status,
@@ -176,6 +188,7 @@ function exitRoom(error: RoomError | null, opts: { keepSession?: boolean } = {})
   if (code !== undefined && opts.keepSession !== true) clearRoomSession(code)
   resetFlow()
   setJoinRequests([])
+  abortTransfers()
   useRoom.setState({ ...EMPTY_ROOM, error })
   resetChatState()
   resetTabs()
@@ -375,6 +388,8 @@ function handleMessage(msg: ServerMessage): void {
         msg.code !== 'invalid_message' &&
         // The room may already be fully restored: our history is not needed then.
         msg.requestType !== 'room:restore:chat' &&
+        // A transfer may end on the other side while this one still talks about it.
+        msg.requestType?.startsWith('file:') !== true &&
         // Deleting a message that was still pending may race with its send: nothing to report.
         !(msg.requestType === 'chat:delete' && msg.code === 'not_found')
       ) {
@@ -403,6 +418,25 @@ function handleMessage(msg: ServerMessage): void {
       return
     case 'chat:typing':
       onTyping(msg.memberId)
+      return
+    case 'chat:file-status':
+      useChat.setState((s) => ({ messages: applyFileStatus(s.messages, msg.id, msg.available) }))
+      if (!msg.available) fileUnavailable(msg.id)
+      return
+    case 'file:request':
+      onFileRequest(msg)
+      return
+    case 'file:signal':
+      onFileSignal(msg)
+      return
+    case 'file:cancel':
+      onFileCancel(msg)
+      return
+    case 'file:done':
+      onFileDone(msg)
+      return
+    case 'file:relay-ticket':
+      onRelayTicket(msg)
       return
     case 'tab:created':
       onTabCreated(msg.tab)

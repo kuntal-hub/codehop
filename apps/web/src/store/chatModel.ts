@@ -43,6 +43,16 @@ export function applyDeleted(list: ChatEntry[], id: string): ChatEntry[] {
   })
 }
 
+/** Whether a file message's file can be downloaded now (its holder is connected). */
+export function applyFileStatus(list: ChatEntry[], id: string, available: boolean): ChatEntry[] {
+  const i = list.findIndex((m) => m.id === id)
+  const m = list[i]
+  if (!m?.file || m.fileAvailable === available) return list
+  const next = [...list]
+  next[i] = { ...m, fileAvailable: available }
+  return next
+}
+
 /**
  * State after (re)joining: the server's history, plus our still-unconfirmed messages that the
  * server doesn't know about (they will be re-sent).
