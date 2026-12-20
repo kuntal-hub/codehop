@@ -18,6 +18,7 @@ import type { Logger } from '../src/log'
 import { ChatService } from '../src/rooms/chat'
 import { RoomManager } from '../src/rooms/RoomManager'
 import type { Connection, Room } from '../src/rooms/types'
+import { eventually } from './collabHelpers'
 import { startServer, TestClient, type TestServer } from './helpers'
 
 let server: TestServer | undefined
@@ -399,6 +400,74 @@ describe('restoring file messages', () => {
     const joined = await ben.joinRoom(code)
     const stored = joined.state.messages.find((m) => m.id === id)
     expect(stored).toMatchObject({ id, text: '', file, fileAvailable: false })
+  })
+
+  /** Ana's page restores the room (as after a server restart); Ben joins it. */
+  async function restoredRoom() {
+    server = await startServer({ hostSecretKey: KEY, restoreWindowMs: 90_000 })
+    const ana = await client('Ana')
+    const code = generateRoomCode()
+    const anaId = deriveMemberId(code, ana.clientId)
+    const snapshot: RestoreSnapshot = {
+      createdAt: 1_700_000_000_000,
+      settings: structuredClone(DEFAULT_ROOM_SETTINGS),
+      hostMemberId: anaId,
+      members: [
+        {
+          memberId: anaId,
+          name: 'Ana',
+          deviceLabel: 'Chrome on Windows',
+          joinedAt: 1_700_000_000_000,
+          lastSeen: 1_700_000_001_000,
+        },
+      ],
+      tabs: [],
+    }
+    ana.send({ type: 'room:restore', code, snapshot })
+    await ana.next('room:joined')
+    const id = msgId()
+    const restored: ChatMessage = {
+      id,
+      authorId: anaId,
+      authorName: 'Ana',
+      text: '',
+      createdAt: 1_700_000_000_000,
+      version: 1,
+      file: fileMeta(),
+    }
+    return { ana, code, id, restored }
+  }
+
+  it('a claim sent after the restore batch makes the sender the holder again', async () => {
+    const { ana, code, id, restored } = await restoredRoom()
+    ana.send({ type: 'room:restore:chat', code, messages: [restored], tombstones: [] })
+    ana.send({ type: 'chat:file-claim', ids: [id] })
+
+    await eventually(() => {
+      expect(server?.app.rooms.getRoom(code)?.messageIndex.get(id)?.holder).toBeDefined()
+    })
+
+    const ben = await client('Ben')
+    const joined = await ben.joinRoom(code)
+    expect(joined.state.messages.find((m) => m.id === id)).toMatchObject({ fileAvailable: true })
+
+    const transferId = msgId()
+    ben.send({ type: 'file:request', messageId: id, transferId })
+    expect(await ana.next('file:request')).toMatchObject({ messageId: id, transferId })
+  })
+
+  it('a claim sent before the restore batch finds nothing to claim', async () => {
+    // This is why the page sends its claim after the batches, not before.
+    const { ana, code, id, restored } = await restoredRoom()
+    ana.send({ type: 'chat:file-claim', ids: [id] })
+    ana.send({ type: 'room:restore:chat', code, messages: [restored], tombstones: [] })
+    await eventually(() => {
+      expect(server?.app.rooms.getRoom(code)?.messageIndex.has(id)).toBe(true)
+    })
+
+    const ben = await client('Ben')
+    const joined = await ben.joinRoom(code)
+    expect(joined.state.messages.find((m) => m.id === id)).toMatchObject({ fileAvailable: false })
   })
 })
 

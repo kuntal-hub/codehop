@@ -1,10 +1,16 @@
-import type { ClientMessage, ServerMessage } from '@codehop/shared'
+import {
+  DEFAULT_ROOM_SETTINGS,
+  type ChatMessage,
+  type ClientMessage,
+  type ServerMessage,
+} from '@codehop/shared'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useChat } from '@/store/chat'
 import { useConnection } from '@/store/connection'
 import { usePeople } from '@/store/people'
 import type { Person } from '@/store/peopleModel'
+import { useRoom } from '@/store/room'
 import type { ConnectionStatus } from './control/ControlClient'
 
 /*
@@ -98,6 +104,8 @@ vi.stubGlobal('window', fakeWindow)
 vi.stubGlobal('fetch', fetchMock)
 
 const { startSession, stopSession } = await import('./session')
+// Loaded after the stubs above: it reads `window` when it is imported.
+const { holdFile, releaseAllFiles } = await import('./files/transfers')
 
 const PERSON: Person = {
   publicId: '11111111-1111-4111-8111-111111111111',
@@ -230,6 +238,80 @@ describe('the server session', () => {
       })
     }
     expect(toast.error).not.toHaveBeenCalled()
+    useChat.setState({ messages: [] })
+  })
+
+  it('after restoring a room, claims its held files only after the chat batches', () => {
+    startSession()
+    h.welcome()
+    const receive = (m: ServerMessage) => {
+      for (const fn of h.messageFns) fn(m)
+    }
+    const code = 'K7Q4MX'
+    const me = 'abcdefghijklmnop'
+    const id = '01J00000000000000000000002'
+    const message: ChatMessage = {
+      id,
+      authorId: me,
+      authorName: 'Ana',
+      text: '',
+      createdAt: 0,
+      version: 1,
+      file: { name: 'a.txt', size: 1, type: '', sha256: 'a'.repeat(64) },
+      fileAvailable: true,
+    }
+    const joined = (messages: ChatMessage[]): ServerMessage => ({
+      type: 'room:joined',
+      sessionToken: 'A'.repeat(43),
+      state: {
+        code,
+        createdAt: 1,
+        hostMemberId: me,
+        settings: structuredClone(DEFAULT_ROOM_SETTINGS),
+        you: me,
+        messages,
+        tombstones: [],
+        tabs: [],
+        viewerRole: 'member',
+        members: [
+          {
+            memberId: me,
+            name: 'Ana',
+            deviceLabel: 'Chrome on Windows',
+            role: 'host',
+            joinedAt: 1,
+            online: true,
+            lastSeen: 1,
+          },
+        ],
+      },
+    })
+    useRoom.setState({ intent: { kind: 'join', code } })
+    receive(joined([message]))
+    holdFile(id, new File(['x'], 'a.txt'))
+    h.sent.length = 0
+
+    // The server restarted: this page brings the room back, then its history and its files.
+    for (const fn of h.statusFns) fn('connected')
+    for (const fn of h.messageFns) {
+      fn({
+        type: 'welcome',
+        bootId: 'boot-2',
+        uptimeSec: 1,
+        restoreWindowSec: 60,
+        publicId: '00000000-0000-4000-8000-000000000000',
+      })
+    }
+    expect(sentOf('room:restore')).toHaveLength(1)
+    receive(joined([]))
+
+    const order = h.sent
+      .map((m) => m.type)
+      .filter((t) => t.startsWith('room:restore') || t === 'chat:file-claim')
+    expect(order).toEqual(['room:restore', 'room:restore:chat', 'chat:file-claim'])
+    expect(sentOf('chat:file-claim')).toEqual([{ type: 'chat:file-claim', ids: [id] }])
+
+    releaseAllFiles()
     useChat.setState({ messages: [] })
   })
 

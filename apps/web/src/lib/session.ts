@@ -360,11 +360,13 @@ function handleMessage(msg: ServerMessage): void {
       setJoinRequests(state.viewerRole === 'host' ? state.joinRequests : [])
       notePeople()
       onRoomJoined(state, restoring)
-      // Back in the room with files still open on this page: they are downloadable again.
-      const held = heldFileIds()
-      if (sameRoom && held.length > 0) control.send({ type: 'chat:file-claim', ids: held })
       onTabsJoined(state)
       if (restoring) sendRestoredChat(state.code)
+      // Back in the room with files still open on this page: they are downloadable again. After
+      // a restore this comes last: the server only knows the file messages once the batches
+      // above have arrived (the control socket keeps order), and a claim finds nothing before.
+      const held = heldFileIds()
+      if (sameRoom && held.length > 0) control.send({ type: 'chat:file-claim', ids: held })
       if (importJob) runImport(importJob)
       if (takePendingJoin()) requestNavigation(`/room/${state.code}`)
       if (created) suggestInvites()
