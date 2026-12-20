@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { DEFAULT_MAX_PARTICIPANTS, LIMITS, ROOM_CODE_REGEX } from './constants'
+import { chatFileSchema, fileSignalSchema } from './files'
 import { TAB_LANGUAGE_IDS } from './languages'
 import { utf8ByteLength } from './text'
 
@@ -90,6 +91,13 @@ export const chatMessageSchema = z.object({
    * been edited, deleted or dropped from the history window since.
    */
   replyTo: ulidSchema.optional(),
+  /** A shared file (the message's `text` is empty). The bytes are never stored on the server. */
+  file: chatFileSchema.optional(),
+  /**
+   * Whether a connection in the room currently holds the file. Filled in by the server; ignored
+   * when a client sends it in a restore batch.
+   */
+  fileAvailable: z.boolean().optional(),
 })
 
 export const tabLanguageSchema = z.enum(TAB_LANGUAGE_IDS)
@@ -374,6 +382,29 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('chat:edit'), id: ulidSchema, text: chatTextSchema }),
   z.object({ type: z.literal('chat:delete'), id: ulidSchema }),
   z.object({ type: z.literal('chat:typing') }),
+  /** Share a file: its metadata only; the sender's connection becomes its holder. */
+  z.object({
+    type: z.literal('chat:send-file'),
+    id: ulidSchema,
+    file: chatFileSchema,
+    replyTo: ulidSchema.optional(),
+  }),
+  /** After a reconnect: take back the files this tab still holds. */
+  z.object({
+    type: z.literal('chat:file-claim'),
+    ids: z.array(ulidSchema).max(LIMITS.maxMessages),
+  }),
+  /** Ask the holder for a file. `transferId` identifies this download. */
+  z.object({ type: z.literal('file:request'), messageId: ulidSchema, transferId: ulidSchema }),
+  z.object({ type: z.literal('file:signal'), transferId: ulidSchema, signal: fileSignalSchema }),
+  z.object({
+    type: z.literal('file:cancel'),
+    transferId: ulidSchema,
+    reason: z.enum(['cancelled', 'failed', 'busy']),
+  }),
+  z.object({ type: z.literal('file:done'), transferId: ulidSchema }),
+  /** The direct connection failed: ask for a relay ticket. */
+  z.object({ type: z.literal('file:relay'), transferId: ulidSchema }),
   z.object({
     type: z.literal('tab:create'),
     id: ulidSchema,
@@ -465,6 +496,23 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('chat:edited'), message: chatMessageSchema }),
   z.object({ type: z.literal('chat:deleted'), id: ulidSchema }),
   z.object({ type: z.literal('chat:typing'), memberId: memberIdSchema }),
+  /** Whether a file message's holder is connected. */
+  z.object({ type: z.literal('chat:file-status'), id: ulidSchema, available: z.boolean() }),
+  /** To the holder: someone wants this file. */
+  z.object({ type: z.literal('file:request'), messageId: ulidSchema, transferId: ulidSchema }),
+  z.object({ type: z.literal('file:signal'), transferId: ulidSchema, signal: fileSignalSchema }),
+  z.object({
+    type: z.literal('file:cancel'),
+    transferId: ulidSchema,
+    reason: z.enum(['cancelled', 'failed', 'busy', 'gone']),
+  }),
+  z.object({ type: z.literal('file:done'), transferId: ulidSchema }),
+  /** One-use ticket for the `/relay` socket of this transfer. */
+  z.object({
+    type: z.literal('file:relay-ticket'),
+    transferId: ulidSchema,
+    ticket: z.string().regex(/^[A-Za-z0-9_-]{32}$/),
+  }),
   z.object({ type: z.literal('tab:created'), tab: tabMetaSchema }),
   /** Title, language or lock changed. */
   z.object({ type: z.literal('tab:updated'), tab: tabMetaSchema }),

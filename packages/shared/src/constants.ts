@@ -13,6 +13,8 @@ export const LIMITS = {
   minParticipants: 2,
   maxParticipants: 20,
   maxMessages: 500,
+  /** Largest file that can be shared in chat. */
+  maxFileBytes: 25 * 1024 * 1024,
 } as const
 
 export const DEFAULT_MAX_PARTICIPANTS = 10
@@ -32,4 +34,26 @@ export const PATHS = {
   health: '/health',
   control: '/control',
   collab: '/collab',
+  relay: '/relay',
+} as const
+
+/** File sharing in chat: transfer, signaling and relay limits. */
+export const FILE_LIMITS = {
+  /** Files sent per pick; the rest are dropped. */
+  maxPerPick: 5,
+  maxDownloadsPerRequester: 3,
+  maxUploadsPerHolder: 4,
+  /** A transfer with no setup traffic for this long is dropped (unless its relay is running). */
+  setupTimeoutMs: 120_000,
+  /** The data channel must open within this, or the transfer falls back to the relay. */
+  directOpenTimeoutMs: 10_000,
+  chunkBytes: 16 * 1024,
+  relayTicketTtlMs: 30_000,
+  relayIdleMs: 30_000,
+  relayMaxFrameBytes: 64 * 1024,
+  relayMaxServer: 20,
+  relayMaxPerIp: 4,
+  /** `file:signal` frames per minute per socket. */
+  signalLimitPerMin: 200,
+  maxSdpBytes: 16 * 1024,
 } as const

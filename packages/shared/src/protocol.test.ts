@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { utf8ByteLength } from './text'
 import {
+  chatMessageSchema,
   chatTextSchema,
   clientMessageSchema,
   DEFAULT_ROOM_SETTINGS,
@@ -271,5 +272,79 @@ describe('admin messages', () => {
     expect(ok({ type: 'admin:approve', requestId: 'short' })).toBe(false)
     expect(ok({ type: 'admin:update-settings', settings: { maxParticipants: 1 } })).toBe(false)
     expect(ok({ type: 'admin:update-settings', settings: { joinMode: 'never' } })).toBe(false)
+  })
+})
+
+describe('file messages', () => {
+  const ULID = '01HZX3Y5K7M9N2P4Q6R8S0T1V2'
+  const ULID2 = '01HZX3Y5K7M9N2P4Q6R8S0T1V3'
+  const fileMeta = { name: 'report.pdf', size: 10, type: 'application/pdf', sha256: 'a'.repeat(64) }
+  const ok = (msg: unknown) => parseClientMessage(JSON.stringify(msg)).ok
+  const okServer = (msg: unknown) => parseServerMessage(JSON.stringify(msg)).ok
+
+  it('accepts well-formed client file messages', () => {
+    expect(ok({ type: 'chat:send-file', id: ULID, file: fileMeta })).toBe(true)
+    expect(ok({ type: 'chat:send-file', id: ULID, file: fileMeta, replyTo: ULID2 })).toBe(true)
+    expect(ok({ type: 'chat:file-claim', ids: [ULID, ULID2] })).toBe(true)
+    expect(ok({ type: 'file:request', messageId: ULID, transferId: ULID2 })).toBe(true)
+    expect(
+      ok({ type: 'file:signal', transferId: ULID, signal: { kind: 'end-of-candidates' } }),
+    ).toBe(true)
+    for (const reason of ['cancelled', 'failed', 'busy']) {
+      expect(ok({ type: 'file:cancel', transferId: ULID, reason })).toBe(true)
+    }
+    expect(ok({ type: 'file:done', transferId: ULID })).toBe(true)
+    expect(ok({ type: 'file:relay', transferId: ULID })).toBe(true)
+  })
+
+  it('rejects malformed client file messages', () => {
+    expect(ok({ type: 'chat:send-file', id: ULID, file: { ...fileMeta, size: 0 } })).toBe(false)
+    expect(ok({ type: 'chat:send-file', id: ULID })).toBe(false)
+    expect(ok({ type: 'chat:file-claim', ids: Array(501).fill(ULID) })).toBe(false)
+    expect(ok({ type: 'chat:file-claim', ids: ['nope'] })).toBe(false)
+    expect(ok({ type: 'file:cancel', transferId: ULID, reason: 'gone' })).toBe(false)
+    expect(ok({ type: 'file:request', messageId: 'x', transferId: ULID })).toBe(false)
+  })
+
+  it('refuses an SDP over 16 KB', () => {
+    const msg = {
+      type: 'file:signal',
+      transferId: ULID,
+      signal: { kind: 'offer', sdp: 'x'.repeat(16 * 1024 + 1) },
+    }
+    expect(ok(msg)).toBe(false)
+  })
+
+  it('accepts well-formed server file messages', () => {
+    expect(okServer({ type: 'chat:file-status', id: ULID, available: true })).toBe(true)
+    expect(okServer({ type: 'file:request', messageId: ULID, transferId: ULID2 })).toBe(true)
+    expect(
+      okServer({ type: 'file:signal', transferId: ULID, signal: { kind: 'answer', sdp: 'v=0' } }),
+    ).toBe(true)
+    expect(okServer({ type: 'file:cancel', transferId: ULID, reason: 'gone' })).toBe(true)
+    expect(okServer({ type: 'file:done', transferId: ULID })).toBe(true)
+    expect(okServer({ type: 'file:relay-ticket', transferId: ULID, ticket: 'A'.repeat(32) })).toBe(
+      true,
+    )
+    expect(okServer({ type: 'file:relay-ticket', transferId: ULID, ticket: 'A'.repeat(31) })).toBe(
+      false,
+    )
+  })
+
+  it('chat messages may carry file metadata and availability', () => {
+    const base = {
+      id: ULID,
+      authorId: memberId,
+      authorName: 'Ana',
+      text: '',
+      createdAt: 1,
+      version: 1,
+    }
+    const parsed = chatMessageSchema.parse({ ...base, file: fileMeta, fileAvailable: true })
+    expect(parsed.file).toEqual(fileMeta)
+    expect(parsed.fileAvailable).toBe(true)
+    expect(chatMessageSchema.safeParse({ ...base, file: { ...fileMeta, size: 0 } }).success).toBe(
+      false,
+    )
   })
 })
