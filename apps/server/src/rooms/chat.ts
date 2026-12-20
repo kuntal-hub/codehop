@@ -449,6 +449,11 @@ export class ChatService {
       if (!dropped) break
       room.messageIndex.delete(dropped.id)
       this.budget.add(-sizeOf(dropped))
+      // Nobody can ask for a file that has left the history any more.
+      if (dropped.holder) {
+        dropped.holder = undefined
+        for (const fn of this.events.fileUnavailable) fn(room, dropped.id)
+      }
     }
   }
 }

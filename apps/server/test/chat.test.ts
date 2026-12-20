@@ -558,6 +558,21 @@ describe('ChatService files', () => {
     expect(roomOf().messageIndex.get(id)?.file).toBeUndefined()
   })
 
+  it('a held file message trimmed out of the history clears its holder and fires fileUnavailable', () => {
+    const { chat, ana, unavailable, join, roomOf } = service()
+    const ben = join('Ben')
+    const id = msgId()
+    chat.sendFile(ben, id, fileMeta())
+    const message = roomOf().messageIndex.get(id)
+    expect(unavailable).toEqual([])
+
+    for (let i = 0; i < LIMITS.maxMessages; i++) chat.send(ana, msgId(), `m${String(i)}`)
+
+    expect(roomOf().messageIndex.has(id)).toBe(false)
+    expect(message?.holder).toBeUndefined()
+    expect(unavailable).toEqual([id])
+  })
+
   it('file name bytes count toward the content budget', () => {
     const { chat, budget, join } = service()
     const ben = join('Ben')

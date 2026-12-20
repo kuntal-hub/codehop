@@ -1,6 +1,11 @@
 import type { IncomingMessage } from 'node:http'
 import { WebSocketServer, type RawData, type WebSocket } from 'ws'
-import { parseClientMessage, type ClientMessage, type ServerMessage } from '@codehop/shared'
+import {
+  FILE_LIMITS,
+  parseClientMessage,
+  type ClientMessage,
+  type ServerMessage,
+} from '@codehop/shared'
 import type { ContentBudget } from '../budget'
 import type { ServerConfig } from '../config'
 import { derivePublicId } from '../crypto'
@@ -12,6 +17,7 @@ import type { Logger } from '../log'
 import { RateLimiter } from '../rateLimit'
 import type { Result, RoomManager } from '../rooms/RoomManager'
 import { ChatService } from '../rooms/chat'
+import { FileTransferService } from '../rooms/fileTransfers'
 import type { TabService } from '../rooms/tabs'
 import type { Connection } from '../rooms/types'
 
@@ -31,6 +37,8 @@ export interface ControlServerDeps {
 
 export interface ControlServer {
   wss: WebSocketServer
+  /** File transfer setup; the relay spends its tickets and reports when it runs. */
+  transfers: FileTransferService
   /** Drops every control socket (test-only restart). */
   disconnectAll(): void
   close(): void
@@ -40,6 +48,7 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
   const { config, rooms, tabs, logger } = deps
   const wss = new WebSocketServer({ noServer: true, maxPayload: config.maxPayloadBytes })
   const chat = new ChatService(rooms, deps.budget, logger)
+  const transfers = new FileTransferService(rooms, chat, logger)
   const presence = new PresenceService(rooms)
   const invites = new InviteService(rooms, presence, logger, { ttlMs: config.inviteTtlMs })
 
@@ -88,6 +97,10 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
     // Per-socket limiters (§13), keyed by a constant since each socket has its own instance.
     const messageLimiter = new RateLimiter(config.rateLimits.socketMessages)
     const bulkLimiter = new RateLimiter(BULK_CHAT_LIMIT)
+    const signalLimiter = new RateLimiter({
+      limit: FILE_LIMITS.signalLimitPerMin,
+      windowMs: 60_000,
+    })
     const invalidLimiter = new RateLimiter(config.rateLimits.invalidMessages)
     const presenceLimiter = new RateLimiter(PRESENCE_SYNC_LIMIT)
     const inviteLimiter = new RateLimiter(config.rateLimits.invites)
@@ -102,10 +115,14 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
     ws.on('message', (data: RawData, isBinary: boolean) => {
       state.alive = true
 
-      // Restored chat history arrives in many frames at once; everything else is rate limited.
-      // Restored or imported chat history arrives in many frames at once: those have their own,
-      // looser limit instead of the general one.
-      const limiter = isBulkChat(data, isBinary) ? bulkLimiter : messageLimiter
+      // Restored or imported chat history arrives in many frames at once, and file transfer
+      // setup trades many ICE candidates: those have their own, looser limits instead of the
+      // general one.
+      const limiter = isBulkChat(data, isBinary)
+        ? bulkLimiter
+        : isFileSignal(data, isBinary)
+          ? signalLimiter
+          : messageLimiter
       if (!limiter.tryHit('s')) {
         if (!rateLimitNotified) {
           rateLimitNotified = true
@@ -282,6 +299,21 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
       case 'chat:file-claim':
         reply(conn, msg.type, chat.claim(conn, msg.ids))
         return
+      case 'file:request':
+        reply(conn, msg.type, transfers.request(conn, msg.messageId, msg.transferId))
+        return
+      case 'file:signal':
+        reply(conn, msg.type, transfers.signal(conn, msg.transferId, msg.signal))
+        return
+      case 'file:cancel':
+        reply(conn, msg.type, transfers.cancel(conn, msg.transferId, msg.reason))
+        return
+      case 'file:done':
+        reply(conn, msg.type, transfers.done(conn, msg.transferId))
+        return
+      case 'file:relay':
+        reply(conn, msg.type, transfers.relay(conn, msg.transferId))
+        return
       case 'tab:create':
         reply(conn, msg.type, tabs.create(conn, msg))
         return
@@ -326,12 +358,14 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
 
   return {
     wss,
+    transfers,
     disconnectAll() {
       for (const ws of sockets.keys()) ws.terminate()
     },
     close() {
       clearInterval(pingTimer)
       invites.dispose()
+      transfers.dispose()
       for (const ws of sockets.keys()) ws.terminate()
       wss.close()
     },
@@ -372,6 +406,13 @@ function isBulkChat(data: RawData, isBinary: boolean): boolean {
   return (
     text.startsWith('{"type":"room:restore:chat"') || text.startsWith('{"type":"room:import:chat"')
   )
+}
+
+/** `file:signal` frames carry SDP and ICE candidates, so a transfer sends a burst of them. */
+function isFileSignal(data: RawData, isBinary: boolean): boolean {
+  if (isBinary) return false
+  const head = (Buffer.isBuffer(data) ? data : Buffer.from(rawToString(data))).subarray(0, 40)
+  return head.toString('utf8').startsWith('{"type":"file:signal"')
 }
 
 function rawToString(data: RawData): string {

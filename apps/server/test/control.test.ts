@@ -367,4 +367,20 @@ describe('rate limits and validation', () => {
     for (let i = 0; i < 40; i++) c.send({ type: 'heartbeat' })
     expect((await c.next('room:error')).code).toBe('rate_limited')
   })
+
+  it('file:signal frames use their own limit of 200 a minute', async () => {
+    await boot()
+    const c = await client('Signaller')
+    const signal = {
+      type: 'file:signal',
+      transferId: '01JF8ZK3Q4M5N6P7R8S9T0V1W2',
+      signal: { kind: 'end-of-candidates' },
+    } as const
+    // Far past the general limit, and none of it is rate limited (the transfer is just unknown).
+    for (let i = 0; i < 200; i++) c.send(signal)
+    for (let i = 0; i < 200; i++) expect((await c.next('room:error')).code).not.toBe('rate_limited')
+
+    c.send(signal)
+    expect((await c.next('room:error')).code).toBe('rate_limited')
+  })
 })
