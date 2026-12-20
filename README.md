@@ -2,8 +2,9 @@
 
 Instant text/code sharing rooms: chat plus shared editor tabs, joined by code, link or QR code.
 No accounts and no database: everything lives in the server's memory and disappears with the room.
-Files shared in chat are the exception to "in the server's memory": they never reach the server's
-memory or disk at all (see [Files in chat](#files-in-chat)). See [SPEC.md](SPEC.md) for the full specification.
+Files shared in chat are never stored: with a direct connection they don't touch the server, and
+with the relay the server only passes the encrypted bytes along a piece at a time without keeping
+them (see [Files in chat](#files-in-chat)). See [SPEC.md](SPEC.md) for the full specification.
 
 - **Frontend:** React SPA (`apps/web`), deployed as static files to Vercel or Netlify.
 - **Backend:** Node 22 HTTP + WebSocket server (`apps/server`), deployed to Render's free tier.
@@ -72,8 +73,9 @@ checked against the fingerprint after it arrives, and discarded if it doesn't ma
 - **Browser to browser (WebRTC):** the normal path. It is fast and uses none of the server's
   bandwidth. The two browsers use a STUN server to find a route to each other. By default that is
   Cloudflare's public one (`stun:stun.cloudflare.com:3478`), which only helps with connecting and
-  never sees the file. Set `VITE_STUN_URLS` (comma-separated, see below) to use other STUN servers,
-  or leave it empty to use none. Codehop can't run its own STUN or TURN server on Render's free
+  never sees the file, but it does learn your browser's IP address (as Cloudflare, which sits in
+  front of the server, already does). Set `VITE_STUN_URLS` (comma-separated, see below) to use
+  other STUN servers, or leave it empty to use none. Codehop can't run its own STUN or TURN server on Render's free
   tier.
 - **Your IP address:** two browsers that connect directly can see each other's IP addresses. This
   only happens between a downloader and the person who shared that file, never between everyone
@@ -223,7 +225,7 @@ itself after 10 minutes so it doesn't. Render's **Events** tab shows when the se
 | `RESTORE_WINDOW_SEC`        | 600                      | After a restart, how long browsers may restore their rooms.                                       |
 | `ROOM_CREATE_LIMIT_PER_MIN` | 5                        | Rooms one IP may create per minute.                                                               |
 | `CONTENT_BUDGET_MB`         | 200                      | Chat and tab text kept in memory across all rooms.                                                |
-| `LOG_LEVEL`                 | info                     | `info` or `silent`. Logs never contain chat or tab contents.                                      |
+| `LOG_LEVEL`                 | info                     | `info` or `silent`. Logs never contain chat or tab contents, or file names.                       |
 | `ENABLE_IP_DEBUG`           | 0                        | `1` turns on `GET /debug/ip` for the IP check above. Turn it off afterwards.                      |
 | `ENABLE_TEST_RESET`         | 0                        | Local E2E tests only. The server refuses to start with it on Render.                              |
 
