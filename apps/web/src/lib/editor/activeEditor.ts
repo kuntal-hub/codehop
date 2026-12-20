@@ -20,6 +20,28 @@ export function getActiveEditor(): EditorHandle | null {
   return current
 }
 
+type TopLineListener = (line: number) => void
+const topLineListeners = new Map<string, Set<TopLineListener>>()
+
+/** The editor of `tabId` scrolled: `line` (1-based) is now its first visible line. */
+export function emitTopLine(tabId: string, line: number): void {
+  for (const fn of topLineListeners.get(tabId) ?? []) fn(line)
+}
+
+/** Follows the first visible line of `tabId`'s editor (the Markdown preview scrolls with it). */
+export function onTopLine(tabId: string, fn: TopLineListener): () => void {
+  let set = topLineListeners.get(tabId)
+  if (!set) {
+    set = new Set()
+    topLineListeners.set(tabId, set)
+  }
+  set.add(fn)
+  return () => {
+    set.delete(fn)
+    if (set.size === 0) topLineListeners.delete(tabId)
+  }
+}
+
 let pendingReveal = 0
 
 /**

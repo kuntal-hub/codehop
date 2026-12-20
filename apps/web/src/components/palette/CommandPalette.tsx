@@ -42,6 +42,7 @@ import {
   toggleWordWrap,
   useEditorPrefs,
 } from '@/store/editorPrefs'
+import { togglePreview } from '@/store/markdownPreview'
 import { clearNotifications, setDnd, useNotifications } from '@/store/notifications'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
@@ -521,6 +522,19 @@ function PageContent({
       )}
 
       <Group heading="Editor">
+        {active?.language === 'markdown' && (
+          <Item
+            value="Markdown: Toggle preview"
+            keywords={['render', 'open preview', 'readme']}
+            icon="open-preview"
+            shortcut="togglePreview"
+            onSelect={run(() => {
+              togglePreview(active.id)
+            })}
+          >
+            Markdown: Toggle preview
+          </Item>
+        )}
         <Item
           value="Editor: Toggle word wrap"
           keywords={['wrap', 'long lines']}

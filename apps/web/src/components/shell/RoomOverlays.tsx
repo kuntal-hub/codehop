@@ -10,6 +10,7 @@ import { pickAndOpenFiles, setActiveTab } from '@/lib/tabs/tabActions'
 import { newTerminal } from '@/lib/terminal/sessions'
 import { isTouchDevice } from '@/lib/useMediaQuery'
 import { toggleWordWrap } from '@/store/editorPrefs'
+import { togglePreview } from '@/store/markdownPreview'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
 import { setLeaveConfirmOpen, setPaletteOpen, setShareOpen, shell, useUi } from '@/store/ui'
@@ -34,6 +35,9 @@ function useGlobalShortcuts(): void {
       if (!shortcut) return
       // Alt+Z types a character on some keyboards (Ω on a Mac): leave it to other text fields.
       if (shortcut.id === 'toggleWordWrap' && typingOutsideEditor(e.target)) return
+      // Ctrl+Shift+V is the browser's paste-as-plain-text everywhere but on a Markdown tab.
+      const active = useTabs.getState().tabs.find((t) => t.id === useTabs.getState().activeId)
+      if (shortcut.id === 'togglePreview' && active?.language !== 'markdown') return
       e.preventDefault()
       e.stopPropagation()
       switch (shortcut.id) {
@@ -72,6 +76,9 @@ function useGlobalShortcuts(): void {
         case 'openFile':
           setPaletteOpen(false)
           pickAndOpenFiles()
+          return
+        case 'togglePreview':
+          if (active) togglePreview(active.id)
           return
       }
     }

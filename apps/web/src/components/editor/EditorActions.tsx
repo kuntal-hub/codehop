@@ -3,7 +3,9 @@ import { Codicon } from '@/components/Codicon'
 import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
 import { Tooltip } from '@/components/ui/tooltip'
 import { sendSelectionToChat } from '@/lib/editor/sendSelection'
+import { isMacPlatform, shortcutLabel } from '@/lib/shortcuts'
 import { copyTab, downloadTab, setAllMyTabsLocked, setTabLocked } from '@/lib/tabs/tabActions'
+import { togglePreview, useMarkdownPreview } from '@/store/markdownPreview'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
 import { useWorkspace } from '@/store/workspace'
@@ -20,6 +22,7 @@ function ToolbarButton({
   label: string
   onClick?: () => void
   'data-testid'?: string
+  'aria-pressed'?: boolean
 }) {
   return (
     <Tooltip content={label}>
@@ -51,6 +54,7 @@ export function EditorActions({
   const ownsAny = useTabs((s) => s.tabs.some((t) => t.ownerId === you))
   // Every solo tab is yours, but there is nobody to lock it against and no chat to send to.
   const solo = useWorkspace((s) => s.mode === 'solo')
+  const previewOpen = useMarkdownPreview((s) => s.open[tab.id] === true)
 
   return (
     <div className="bg-tabs flex shrink-0 items-center gap-0.5 px-1.5">
@@ -67,6 +71,17 @@ export function EditorActions({
           </button>
         }
       />
+      {tab.language === 'markdown' && (
+        <ToolbarButton
+          icon="open-preview"
+          label={`${previewOpen ? 'Hide' : 'Show'} preview (${shortcutLabel('togglePreview', isMacPlatform())})`}
+          data-testid="tab-preview"
+          aria-pressed={previewOpen}
+          onClick={() => {
+            togglePreview(tab.id)
+          }}
+        />
+      )}
       {!solo && ctx.canLock && (
         <ToolbarButton
           icon="unlock"

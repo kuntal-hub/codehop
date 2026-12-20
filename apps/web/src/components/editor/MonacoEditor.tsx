@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { MonacoBinding } from 'y-monaco'
 import type { Awareness } from 'y-protocols/awareness'
 import { cssString, readPresenceUser } from '@/lib/collab/presence'
-import { setActiveEditor } from '@/lib/editor/activeEditor'
+import { emitTopLine, setActiveEditor } from '@/lib/editor/activeEditor'
 import { createTabModel, monaco } from '@/lib/editor/monaco'
 import {
   resolveEditorSettings,
@@ -102,6 +102,11 @@ export default function MonacoEditor({
     const saved = viewStates.get(tabDoc.tabId)
     if (saved) editor.restoreViewState(saved)
     const stopStyles = remoteCursorStyles(tabDoc.awareness)
+    // The Markdown preview follows the editor's first visible line.
+    const scrolled = editor.onDidScrollChange((e) => {
+      if (!e.scrollTopChanged) return
+      emitTopLine(tabDoc.tabId, editor.getVisibleRanges()[0]?.startLineNumber ?? 1)
+    })
     editorRef.current = editor
     setActiveEditor({
       tabId: tabDoc.tabId,
@@ -122,6 +127,7 @@ export default function MonacoEditor({
     return () => {
       viewStates.set(tabDoc.tabId, editor.saveViewState())
       setActiveEditor(null)
+      scrolled.dispose()
       stopStyles()
       binding.destroy()
       editor.dispose()

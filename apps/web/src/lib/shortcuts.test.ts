@@ -137,6 +137,19 @@ describe('matchShortcut', () => {
     expect(matchShortcut(key({ key: 'a', code: 'KeyA' }), false)).toBeNull()
     expect(matchShortcut(key({ key: 'Enter', code: 'Enter', ctrlKey: true }), false)).toBeNull()
   })
+
+  it('toggles the Markdown preview with Ctrl/Cmd+Shift+V', () => {
+    expect(
+      matchShortcut(key({ key: 'V', code: 'KeyV', ctrlKey: true, shiftKey: true }), false),
+    ).toEqual({ id: 'togglePreview' })
+    expect(
+      matchShortcut(key({ key: 'v', code: 'KeyV', metaKey: true, shiftKey: true }), true),
+    ).toEqual({ id: 'togglePreview' })
+    // Plain paste stays a paste.
+    expect(matchShortcut(key({ key: 'v', code: 'KeyV', ctrlKey: true }), false)).toBeNull()
+    expect(shortcutLabel('togglePreview', false)).toBe('Ctrl+Shift+V')
+    expect(shortcutLabel('togglePreview', true)).toBe('⌘⇧V')
+  })
 })
 
 describe('shortcutLabel', () => {

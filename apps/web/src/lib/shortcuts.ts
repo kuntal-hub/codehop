@@ -13,6 +13,7 @@ export type Shortcut =
   | { id: 'newTerminal' }
   | { id: 'toggleWordWrap' }
   | { id: 'openFile' }
+  | { id: 'togglePreview' }
 
 export interface KeyLike {
   key: string
@@ -51,6 +52,10 @@ export function matchShortcut(e: KeyLike, mac: boolean): Shortcut | null {
   // Copy last message: Ctrl/Cmd+Shift+C, or Alt+Shift+C (Chrome keeps Ctrl+Shift+C for DevTools).
   if (mod && e.shiftKey && !e.altKey && isLetter(e, 'c')) return { id: 'copyLastMessage' }
   if (noMod && e.altKey && e.shiftKey && e.code === 'KeyC') return { id: 'copyLastMessage' }
+
+  // Markdown preview: Ctrl/Cmd+Shift+V, as in VS Code. The caller lets it through as the browser's
+  // paste-as-plain-text when the active tab isn't Markdown.
+  if (mod && e.shiftKey && !e.altKey && isLetter(e, 'v')) return { id: 'togglePreview' }
 
   // Focus chat: Ctrl/Cmd+K.
   if (mod && !e.shiftKey && !e.altKey && isLetter(e, 'k')) return { id: 'focusChat' }
@@ -96,5 +101,7 @@ export function shortcutLabel(id: Shortcut['id'], mac: boolean): string {
       return `${alt}Z`
     case 'openFile':
       return `${mod}O`
+    case 'togglePreview':
+      return `${mod}${shift}V`
   }
 }

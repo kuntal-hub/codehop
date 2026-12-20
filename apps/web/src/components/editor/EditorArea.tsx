@@ -1,13 +1,18 @@
 import type { TabMeta } from '@codehop/shared'
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
+import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels'
 import { Codicon } from '@/components/Codicon'
 import { Button } from '@/components/ui/button'
+import type { TabDoc } from '@/lib/collab/collab'
 import { useTabDoc } from '@/lib/collab/useTabDoc'
+import { layoutStorage } from '@/lib/storage'
 import { canCreateTab, pickAndOpenFiles, setTabLocked, startNewFile } from '@/lib/tabs/tabActions'
 import { useTouchDevice } from '@/lib/useMediaQuery'
+import { useMarkdownPreview } from '@/store/markdownPreview'
 import { usePrefs } from '@/store/prefs'
 import { useTabs } from '@/store/tabs'
 import { FileDropZone } from './FileDropZone'
+import { PreviewPane } from './PreviewPane'
 import { TabStrip } from './TabStrip'
 import { useTabContext } from './useTabContext'
 
@@ -60,31 +65,69 @@ function EditorPane({ tab }: { tab: TabMeta }) {
   const { tabDoc, synced } = useTabDoc(tab.id)
   const theme = usePrefs((s) => s.theme)
   const touch = useTouchDevice()
+  const previewOpen = useMarkdownPreview((s) => s.open[tab.id] === true)
+  const preview = previewOpen && tab.language === 'markdown' && tabDoc !== undefined
   const Editor = touch ? CodeMirrorEditor : MonacoEditor
   const readOnlyMessage = ctx.canEdit ? 'Loading…' : `Read-only: ${ctx.ownerName} locked this tab.`
+
+  const editor = (
+    <div className="relative h-full min-h-0 flex-1" data-testid="editor-pane">
+      {tabDoc && (
+        <Suspense fallback={<EditorLoading />}>
+          <Editor
+            key={tabDoc.instance}
+            tabDoc={tabDoc}
+            language={tab.language}
+            readOnly={!ctx.canEdit || !synced}
+            readOnlyMessage={readOnlyMessage}
+            theme={theme}
+          />
+        </Suspense>
+      )}
+      {!synced && <EditorLoading overlay />}
+    </div>
+  )
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {ctx.locked && <LockBanner tab={tab} />}
-      <div className="relative min-h-0 flex-1" data-testid="editor-pane">
-        {tabDoc && (
-          <Suspense fallback={<EditorLoading />}>
-            <Editor
-              key={tabDoc.instance}
-              tabDoc={tabDoc}
-              language={tab.language}
-              readOnly={!ctx.canEdit || !synced}
-              readOnlyMessage={readOnlyMessage}
-              theme={theme}
-            />
-          </Suspense>
+      <div className="flex min-h-0 flex-1 flex-col">
+        {!preview ? (
+          editor
+        ) : touch ? (
+          // One at a time on a phone: the preview button switches between them.
+          <div className="min-h-0 flex-1">
+            <PreviewPane key={tabDoc.instance} tabDoc={tabDoc} />
+          </div>
+        ) : (
+          <SplitWithPreview editor={editor} tabDoc={tabDoc} />
         )}
-        {!synced && <EditorLoading overlay />}
       </div>
     </div>
   )
 }
 
+/** Editor and preview side by side (desktop), as VS Code's "Open Preview to the Side". */
+function SplitWithPreview({ editor, tabDoc }: { editor: ReactNode; tabDoc: TabDoc }) {
+  const layout = useDefaultLayout({ id: 'markdown-preview', storage: layoutStorage })
+  return (
+    <Group
+      id="markdown-preview"
+      orientation="horizontal"
+      className="min-h-0 flex-1"
+      defaultLayout={layout.defaultLayout}
+      onLayoutChanged={layout.onLayoutChanged}
+    >
+      <Panel id="markdown-editor" minSize={160} defaultSize="50%">
+        {editor}
+      </Panel>
+      <Separator className="bg-border hover:bg-focus data-[separator=active]:bg-focus w-px transition-colors" />
+      <Panel id="markdown-preview" minSize={160} defaultSize="50%">
+        <PreviewPane key={tabDoc.instance} tabDoc={tabDoc} />
+      </Panel>
+    </Group>
+  )
+}
 function EditorLoading({ overlay = false }: { overlay?: boolean }) {
   return (
     <div
