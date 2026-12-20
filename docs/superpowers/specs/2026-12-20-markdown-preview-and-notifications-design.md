@@ -103,7 +103,9 @@ Notifications:
   notification). Feedback toasts ("Copied", errors from your own actions) stay plain sonner
   toasts and are not listed.
 - Chat rules: only live messages (not history delivered on join/restore, not your own, not
-  system messages, not edits). "Chat isn't on screen": desktop chat panel collapsed, or mobile
+  system messages, not edits). Restored and imported history is broadcast as ordinary
+  `chat:message` events, so nothing chat-related notifies during the first 10 s after
+  `room:joined`. "Chat isn't on screen": desktop chat panel collapsed, or mobile
   view isn't `chat`; the shells report it to `useUi` (`chatShown`), like `setTerminalShown`.
   Pref `notifyChat`: `all` (default: every message, reply and shared file) | `replies` (only
   replies to your messages) | `off` (no chat notifications).
@@ -114,8 +116,8 @@ Notifications:
   count when unread, `bell-slash` when do-not-disturb). Opens a popover: list (icon per kind,
   title, body, relative time, click runs `onOpen` if still meaningful), "Clear all", "Do not
   disturb" switch and "Browser notifications" switch (so the home page, which has no Settings
-  view, can turn them on). Mobile: a "Notifications (n)" row in the
-  More view opening the same list. Hidden in solo mode (nothing notifies there). The list lives
+  view, can turn them on). Mobile: the status bar is shown there too, so the same bell is used
+  (no separate More row — changed while planning). Hidden in solo mode (nothing notifies there). The list lives
   for the page session (kept across rooms, gone on reload).
 - Settings → "Notifications" section (room Settings view, `SettingsView.tsx`): "Browser notifications" switch — turning it on calls
   `Notification.requestPermission()` from the click; shows "Blocked in your browser's site
