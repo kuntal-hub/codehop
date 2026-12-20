@@ -7,6 +7,7 @@ import { usePresence } from '@/store/presence'
 import { useRoom } from '@/store/room'
 import { shell } from '@/store/ui'
 import { control } from './connection'
+import { dismissNotification, notify } from './notifications/notify'
 
 /*
  * Host invitations (step 3 of "your people"). The host invites people who are online; they get a
@@ -65,10 +66,13 @@ export function onPendingJoinFailed(): void {
 
 export function onInviteReceived(msg: ServerMessageOf<'invite:received'>): void {
   const inRoom = useRoom.getState().info !== null
-  toast(`${msg.fromName} invited you to a room`, {
-    id: `invite-${msg.inviteId}`,
-    ...(inRoom ? { description: 'Joining leaves the room you’re in now.' } : {}),
-    duration: Math.max(1000, msg.expiresAt - Date.now()),
+  notify({
+    kind: 'invite',
+    title: `${msg.fromName} invited you to a room`,
+    key: `invite-${msg.inviteId}`,
+    urgent: true,
+    ...(inRoom ? { body: 'Joining leaves the room you’re in now.' } : {}),
+    durationMs: Math.max(1000, msg.expiresAt - Date.now()),
     action: {
       label: 'Join',
       onClick: () => {
@@ -85,7 +89,7 @@ export function onInviteReceived(msg: ServerMessageOf<'invite:received'>): void 
 }
 
 export function onInviteCancelled(inviteId: string): void {
-  toast.dismiss(`invite-${inviteId}`)
+  dismissNotification(`invite-${inviteId}`)
 }
 
 export function onInviteStatus(msg: ServerMessageOf<'invite:status'>): void {
@@ -108,9 +112,15 @@ export function onlinePeopleCount(): number {
 export function suggestInvites(): void {
   const n = onlinePeopleCount()
   if (n === 0) return
-  toast(`${String(n)} of your people ${n === 1 ? 'is' : 'are'} online`, {
-    id: 'invite-suggestion',
-    description: 'Invite them to this room.',
+  notify({
+    kind: 'people',
+    title: `${String(n)} of your people ${n === 1 ? 'is' : 'are'} online`,
+    key: 'invite-suggestion',
+    body: 'Invite them to this room.',
+    system: false,
+    open: () => {
+      shell.showView('people')
+    },
     action: {
       label: 'Invite',
       onClick: () => {

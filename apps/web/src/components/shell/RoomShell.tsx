@@ -11,7 +11,7 @@ import { SideBar } from './SideBar'
 import { MobileShell } from './MobileShell'
 import { RoomOverlays } from './RoomOverlays'
 import { useMediaQuery } from '@/lib/useMediaQuery'
-import { focusChatInput, registerShell, setTerminalShown, shell } from '@/store/ui'
+import { focusChatInput, registerShell, setChatShown, setTerminalShown, shell } from '@/store/ui'
 import { isSolo, useWorkspace } from '@/store/workspace'
 
 // The terminal's code is loaded the first time it opens.
@@ -84,9 +84,13 @@ function DesktopShell() {
   useEffect(() => {
     setTerminalShown(terminalOpen)
   }, [terminalOpen])
+  useEffect(() => {
+    setChatShown(!chatCollapsed)
+  }, [chatCollapsed])
   useEffect(
     () => () => {
       setTerminalShown(false)
+      setChatShown(false)
     },
     [],
   )

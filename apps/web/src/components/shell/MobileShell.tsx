@@ -21,6 +21,7 @@ import {
   focusChatInput,
   registerShell,
   setLeaveConfirmOpen,
+  setChatShown,
   setShareOpen,
   setTerminalShown,
   shell,
@@ -281,10 +282,12 @@ export function MobileShell() {
 
   useEffect(() => {
     setTerminalShown(view === 'terminal')
+    setChatShown(view === 'chat')
   }, [view])
   useEffect(
     () => () => {
       setTerminalShown(false)
+      setChatShown(false)
     },
     [],
   )

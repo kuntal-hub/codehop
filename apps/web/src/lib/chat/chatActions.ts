@@ -25,6 +25,7 @@ import { control } from '../connection'
 import { sha256Hex } from '../files/fileHash'
 import { canShareFiles } from '../files/secure'
 import { holdFile, releaseFile } from '../files/transfers'
+import { onChatNotice } from '../notifications/events'
 import { autoCopyMessage } from './autoCopy'
 
 const nextId = monotonicFactory()
@@ -298,6 +299,7 @@ export function onChatMessage(message: ChatMessage): void {
   const you = useRoom.getState().info?.you
   const copyable = message.system !== true && message.file === undefined
   if (isNew && message.authorId !== you && copyable) void autoCopyMessage(message)
+  onChatNotice(message, isNew)
 }
 
 export function onChatEdited(message: ChatMessage): void {

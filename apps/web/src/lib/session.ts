@@ -44,6 +44,8 @@ import {
 } from './files/transfers'
 import { clearRoomSession, loadRoomSession, saveRoomSession } from './identity'
 import { startLifecycle } from './lifecycle'
+import { noteRoomJoined, notifyRoomGone } from './notifications/events'
+import { notify } from './notifications/notify'
 import {
   onInviteCancelled,
   onInviteReceived,
@@ -341,6 +343,7 @@ function handleMessage(msg: ServerMessage): void {
       const restoring = restoringCode === state.code
       const importJob = pendingImport
       resetFlow()
+      noteRoomJoined()
       const previous = loadRoomSession(state.code)
       const hostSecret =
         msg.hostSecret ?? (state.viewerRole === 'host' ? previous?.hostSecret : undefined)
@@ -532,7 +535,7 @@ function handleMessage(msg: ServerMessage): void {
       }
       setJoinRequests(view.viewerRole === 'host' ? view.joinRequests : [])
       notePeople()
-      if (view.viewerRole === 'host' && !wasHost) toast.success('You’re now the host.')
+      if (view.viewerRole === 'host' && !wasHost) notify({ kind: 'host', title: 'You’re now the host.' })
       return
     }
     case 'room:settings': {
@@ -545,11 +548,13 @@ function handleMessage(msg: ServerMessage): void {
       return
     case 'removed':
       exitRoom({ code: 'blocked', message: 'The host removed you from this room.' })
+      notifyRoomGone('The host removed you from this room.')
       return
     case 'room:ended': {
       // Keep a copy for the ended screen's export, if this user may export (§6).
       const kept = canExportNow() ? collectExport() : null
       exitRoom({ code: 'ended', message: 'The host ended this room.' })
+      notifyRoomGone('The host ended this room.')
       useRoom.setState({ endedExport: kept })
       return
     }

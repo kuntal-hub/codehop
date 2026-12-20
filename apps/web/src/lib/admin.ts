@@ -2,7 +2,9 @@ import type { JoinRequestView, RoomSettings } from '@codehop/shared'
 import { toast } from 'sonner'
 import { useConnection } from '@/store/connection'
 import { useRoom } from '@/store/room'
+import { shell } from '@/store/ui'
 import { control } from './connection'
+import { dismissNotification, notify } from './notifications/notify'
 
 /*
  * Host actions (§6). The server checks every one of them; the UI only hides what can't work.
@@ -57,10 +59,16 @@ export function deleteRoom(): void {
 // ---------------------------------------------------------------------------
 
 function requestToast(req: JoinRequestView): void {
-  toast(`${req.name} wants to join`, {
-    id: `join-${req.requestId}`,
-    description: `${req.deviceLabel} · ${req.ip}`,
-    duration: Math.max(1000, req.expiresAt - Date.now()),
+  notify({
+    kind: 'join-request',
+    title: `${req.name} wants to join`,
+    key: `join-${req.requestId}`,
+    urgent: true,
+    body: `${req.deviceLabel} · ${req.ip}`,
+    durationMs: Math.max(1000, req.expiresAt - Date.now()),
+    open: () => {
+      shell.showView('people')
+    },
     action: {
       label: 'Approve',
       onClick: () => {
@@ -87,12 +95,12 @@ export function onJoinRequestResolved(requestId: string): void {
   useRoom.setState((s) => ({
     joinRequests: s.joinRequests.filter((r) => r.requestId !== requestId),
   }))
-  toast.dismiss(`join-${requestId}`)
+  dismissNotification(`join-${requestId}`)
 }
 
 /** Replaces the whole list (joining as host, or becoming host). */
 export function setJoinRequests(requests: JoinRequestView[]): void {
-  for (const r of useRoom.getState().joinRequests) toast.dismiss(`join-${r.requestId}`)
+  for (const r of useRoom.getState().joinRequests) dismissNotification(`join-${r.requestId}`)
   useRoom.setState({ joinRequests: requests })
   for (const r of requests) requestToast(r)
 }

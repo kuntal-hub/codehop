@@ -10,6 +10,8 @@ interface UiState {
   leaveConfirmOpen: boolean
   /** The terminal panel is on screen. */
   terminalOpen: boolean
+  /** The chat is on screen (desktop panel open, or the mobile Chat view). */
+  chatShown: boolean
   /** A page the app should go to (asked for by code outside React, e.g. an accepted invite). */
   navigateTo: string | null
 }
@@ -20,6 +22,7 @@ export const useUi = create<UiState>(() => ({
   paletteOpen: false,
   leaveConfirmOpen: false,
   terminalOpen: false,
+  chatShown: false,
   navigateTo: null,
 }))
 
@@ -43,6 +46,11 @@ export function setLeaveConfirmOpen(open: boolean): void {
 /** Reported by the shell on screen when its terminal panel opens or closes. */
 export function setTerminalShown(open: boolean): void {
   if (useUi.getState().terminalOpen !== open) useUi.setState({ terminalOpen: open })
+}
+
+/** Reported by the shell on screen when its chat appears or disappears. */
+export function setChatShown(open: boolean): void {
+  if (useUi.getState().chatShown !== open) useUi.setState({ chatShown: open })
 }
 
 /**
