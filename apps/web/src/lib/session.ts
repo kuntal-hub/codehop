@@ -535,7 +535,8 @@ function handleMessage(msg: ServerMessage): void {
       }
       setJoinRequests(view.viewerRole === 'host' ? view.joinRequests : [])
       notePeople()
-      if (view.viewerRole === 'host' && !wasHost) notify({ kind: 'host', title: 'You’re now the host.' })
+      if (view.viewerRole === 'host' && !wasHost)
+        notify({ kind: 'host', title: 'You’re now the host.' })
       return
     }
     case 'room:settings': {
