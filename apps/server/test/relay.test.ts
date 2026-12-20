@@ -311,6 +311,59 @@ describe('relay server', () => {
     expect(h.fake.ended).toEqual([transferId])
   })
 
+  it('closes the pair on a zero-length frame, which would only keep it alive', async () => {
+    const h = await harness()
+    const { transferId, holder, requester } = await h.pair()
+    holder.ws.send(Buffer.alloc(0))
+
+    expect(await holder.closed).toBe(1008)
+    expect(await requester.closed).toBe(1008)
+    expect(requester.frames).toEqual([])
+    expect(h.fake.ended).toEqual([transferId])
+  })
+
+  it('closes at the maximum lifetime even while traffic keeps it from being idle', async () => {
+    expect(FILE_LIMITS.relayMaxMs).toBe(10 * 60_000)
+    const h = await harness({ idleMs: 5000, maxRelayMs: 250 })
+    const { transferId, holder, requester } = await h.pair()
+    const keepAlive = setInterval(() => {
+      if (holder.ws.readyState === WebSocket.OPEN) holder.ws.send(randomBytes(10))
+    }, 30)
+    try {
+      expect(await holder.closed).toBe(1008)
+      expect(await requester.closed).toBe(1008)
+    } finally {
+      clearInterval(keepAlive)
+    }
+    expect(requester.frames.length).toBeGreaterThan(2)
+    expect(h.fake.ended).toEqual([transferId])
+  })
+
+  it('a relay that is still waiting for its other side also stops at the maximum lifetime', async () => {
+    const h = await harness({ idleMs: 5000, maxRelayMs: 150 })
+    const t = h.fake.issue()
+    const alone = await peer(h.url(t.holder))
+    expect(await alone.closed).toBe(1008)
+  })
+
+  it('closeTransfer closes both sides of that transfer only', async () => {
+    const h = await harness()
+    const a = await h.pair()
+    const b = await h.pair()
+    h.relay.closeTransfer(a.transferId)
+
+    expect(await a.holder.closed).toBe(1001)
+    expect(await a.requester.closed).toBe(1001)
+    expect(h.fake.ended).toEqual([a.transferId])
+    // The other transfer is untouched, and closing a transfer with no relay does nothing.
+    h.relay.closeTransfer(a.transferId)
+    h.relay.closeTransfer('no-such-transfer')
+    const frame = randomBytes(20)
+    b.holder.ws.send(frame)
+    await until(() => b.requester.frames.length === 1)
+    expect(b.requester.frames).toEqual([frame])
+  })
+
   it('at most 20 relays server-wide and 4 per IP', async () => {
     expect(FILE_LIMITS.relayMaxServer).toBe(20)
     expect(FILE_LIMITS.relayMaxPerIp).toBe(4)
@@ -439,5 +492,59 @@ describe('relay through the app', () => {
     expect(requester.frames).toEqual([bytes])
 
     expect(await (await peer(`${base}?ticket=${forAna.ticket}`)).closed).toBe(1008)
+  })
+
+  /** Ana shares a file, Ben asks for it, and their relay is running. */
+  async function relaying() {
+    app = await startServer()
+    const ana = await control('Ana')
+    const { state } = await ana.createRoom()
+    const ben = await control('Ben')
+    await ben.joinRoom(state.code)
+
+    const messageId = testId()
+    ana.send({ type: 'chat:send-file', id: messageId, file: file(1000) })
+    await ben.next('chat:message')
+    const transferId = testId()
+    ben.send({ type: 'file:request', messageId, transferId })
+    await ana.next('file:request')
+    ben.send({ type: 'file:relay', transferId })
+    const forAna = await ana.next('file:relay-ticket')
+    const forBen = await ben.next('file:relay-ticket')
+    const base = app.wsUrl.replace('/control', '/relay')
+    const holder = await peer(`${base}?ticket=${forAna.ticket}`)
+    const requester = await peer(`${base}?ticket=${forBen.ticket}`)
+    // Both sides are in: prove the relay is running.
+    holder.ws.send(randomBytes(10))
+    await until(() => requester.frames.length === 1)
+    return { ana, ben, transferId, holder, requester }
+  }
+
+  it('cancelling the transfer closes its relay', async () => {
+    const { ben, transferId, holder, requester } = await relaying()
+    ben.send({ type: 'file:cancel', transferId, reason: 'cancelled' })
+    expect(await holder.closed).toBe(1001)
+    expect(await requester.closed).toBe(1001)
+  })
+
+  it('finishing the transfer closes its relay', async () => {
+    const { ben, transferId, holder, requester } = await relaying()
+    ben.send({ type: 'file:done', transferId })
+    expect(await holder.closed).toBe(1001)
+    expect(await requester.closed).toBe(1001)
+  })
+
+  it('the requester leaving the room closes the relay', async () => {
+    const { ben, holder, requester } = await relaying()
+    await ben.close()
+    expect(await holder.closed).toBe(1001)
+    expect(await requester.closed).toBe(1001)
+  })
+
+  it('the room ending closes the relay', async () => {
+    const { ana, holder, requester } = await relaying()
+    ana.send({ type: 'admin:delete-room' })
+    expect(await holder.closed).toBe(1001)
+    expect(await requester.closed).toBe(1001)
   })
 })

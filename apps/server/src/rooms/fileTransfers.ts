@@ -56,6 +56,11 @@ export class FileTransferService {
   private readonly tickets = new Map<string, Ticket>()
   private readonly sweepTimer: NodeJS.Timeout
 
+  readonly events = {
+    /** A transfer is over (finished, cancelled, dropped or its side left): its relay must stop. */
+    transferEnded: new Set<(transferId: string) => void>(),
+  }
+
   constructor(
     private readonly rooms: RoomManager,
     private readonly chat: ChatService,
@@ -147,7 +152,8 @@ export class FileTransferService {
 
   /**
    * Either side wants the relay: both are given their own one-use ticket for it. Asking again
-   * while the tickets are still valid changes nothing, so both sides can ask at once.
+   * while the tickets are still valid changes nothing, so both sides can ask at once. Once the
+   * relay is running, no more tickets are given for this transfer.
    */
   relay(conn: Connection, transferId: string): Result {
     const found = this.participant(conn, transferId)
@@ -157,6 +163,9 @@ export class FileTransferService {
     t.lastActivity = now
     if (t.ticketsIssuedAt !== undefined && now - t.ticketsIssuedAt < FILE_LIMITS.relayTicketTtlMs) {
       return ok
+    }
+    if (t.relaying) {
+      return { ok: false, code: 'forbidden', message: 'That transfer is already on the relay.' }
     }
     this.dropTickets(t)
     t.ticketsIssuedAt = now
@@ -211,6 +220,12 @@ export class FileTransferService {
     t.lastActivity = this.now()
   }
 
+  /** Forgets every transfer and ticket without telling anyone (their connections are gone). */
+  reset(): void {
+    for (const t of [...this.transfers.values()]) this.forget(t)
+    this.tickets.clear()
+  }
+
   dispose(): void {
     clearInterval(this.sweepTimer)
     this.transfers.clear()
@@ -239,6 +254,7 @@ export class FileTransferService {
   private forget(t: Transfer): void {
     this.transfers.delete(t.id)
     this.dropTickets(t)
+    for (const fn of this.events.transferEnded) fn(t.id)
   }
 
   private dropTickets(t: Transfer): void {

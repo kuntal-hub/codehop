@@ -9,12 +9,18 @@ export type RelayTransfers = Pick<FileTransferService, 'takeTicket' | 'relayStar
 
 export interface RelayLimits {
   idleMs: number
+  /** Longest a relay may run, however busy it is. */
+  maxRelayMs: number
   maxServer: number
   maxPerIp: number
 }
 
 export interface RelayServer {
   wss: WebSocketServer
+  /** Closes both sides of this transfer's relay, if one is open (the server ended the transfer). */
+  closeTransfer(transferId: string): void
+  /** Closes every relay, leaving the server able to take new ones. */
+  closeAll(): void
   close(): void
 }
 
@@ -43,6 +49,8 @@ interface Relay {
   started: boolean
   ended: boolean
   idleTimer: NodeJS.Timeout | undefined
+  /** Closes the relay at its maximum lifetime; set once, when the relay is made. */
+  lifetimeTimer: NodeJS.Timeout | undefined
 }
 
 /**
@@ -61,6 +69,7 @@ export function createRelayServer(deps: {
   const { transfers, logger } = deps
   const limits: RelayLimits = {
     idleMs: FILE_LIMITS.relayIdleMs,
+    maxRelayMs: FILE_LIMITS.relayMaxMs,
     maxServer: FILE_LIMITS.relayMaxServer,
     maxPerIp: FILE_LIMITS.relayMaxPerIp,
     ...deps.limits,
@@ -86,6 +95,7 @@ export function createRelayServer(deps: {
     if (relay.ended) return
     relay.ended = true
     clearTimeout(relay.idleTimer)
+    clearTimeout(relay.lifetimeTimer)
     relays.delete(relay.transferId)
     for (const ws of [relay.holder, relay.requester]) {
       if (!ws) continue
@@ -120,6 +130,11 @@ export function createRelayServer(deps: {
       return
     }
     const chunk = toBuffer(data)
+    // An empty frame carries nothing but would keep the relay from going idle.
+    if (chunk.length === 0) {
+      end(relay, CLOSE_POLICY)
+      return
+    }
     relay.received += chunk.length
     if (relay.received > relay.maxBytes) {
       end(relay, CLOSE_POLICY)
@@ -171,7 +186,12 @@ export function createRelayServer(deps: {
         started: false,
         ended: false,
         idleTimer: undefined,
+        lifetimeTimer: undefined,
       }
+      const made = relay
+      made.lifetimeTimer = setTimeout(() => {
+        end(made, CLOSE_POLICY)
+      }, limits.maxRelayMs)
       relays.set(relay.transferId, relay)
     }
     const r = relay
@@ -196,10 +216,19 @@ export function createRelayServer(deps: {
     pairUp(r)
   })
 
+  function closeAll(): void {
+    for (const relay of [...relays.values()]) end(relay, CLOSE_GOING_AWAY)
+  }
+
   return {
     wss,
+    closeTransfer(transferId) {
+      const relay = relays.get(transferId)
+      if (relay) end(relay, CLOSE_GOING_AWAY)
+    },
+    closeAll,
     close() {
-      for (const relay of [...relays.values()]) end(relay, CLOSE_GOING_AWAY)
+      closeAll()
       for (const ws of wss.clients) ws.terminate()
       wss.close()
     },

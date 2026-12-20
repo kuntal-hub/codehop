@@ -50,6 +50,8 @@ export const FILE_LIMITS = {
   chunkBytes: 16 * 1024,
   relayTicketTtlMs: 30_000,
   relayIdleMs: 30_000,
+  /** A relay is closed after this long however busy it is (25 MB at ~42 KB/s fits). */
+  relayMaxMs: 10 * 60_000,
   relayMaxFrameBytes: 64 * 1024,
   relayMaxServer: 20,
   relayMaxPerIp: 4,

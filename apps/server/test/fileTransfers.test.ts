@@ -479,6 +479,94 @@ describe('FileTransferService', () => {
     expect(frames(cat, 'file:relay-ticket')).toHaveLength(1)
   })
 
+  it('no new tickets are issued while the transfer is relaying', () => {
+    const { transfers, join, share } = fresh()
+    const ben = join('Ben')
+    const cat = join('Cat')
+    const transferId = uid()
+    transfers.request(cat, share(ben), transferId)
+    transfers.relay(cat, transferId)
+    transfers.relayStarted(transferId)
+
+    // Asking again while the tickets are valid changes nothing; once they have lapsed it is refused.
+    expect(transfers.relay(ben, transferId)).toEqual({ ok: true })
+    vi.advanceTimersByTime(FILE_LIMITS.relayTicketTtlMs + 1)
+    expect(transfers.relay(cat, transferId)).toMatchObject({ ok: false, code: 'forbidden' })
+    expect(transfers.relay(ben, transferId)).toMatchObject({ ok: false, code: 'forbidden' })
+    expect(frames(ben, 'file:relay-ticket')).toHaveLength(1)
+    expect(frames(cat, 'file:relay-ticket')).toHaveLength(1)
+
+    // Once its relay has ended, it is a transfer like any other again.
+    transfers.relayEnded(transferId)
+    expect(transfers.relay(cat, transferId)).toEqual({ ok: true })
+    expect(frames(ben, 'file:relay-ticket')).toHaveLength(2)
+  })
+
+  it('says when a transfer ends, whatever the reason', () => {
+    const { rooms, transfers, ana, join, share } = fresh()
+    const ben = join('Ben')
+    const cat = join('Cat')
+    const dan = join('Dan')
+    const ended: string[] = []
+    transfers.events.transferEnded.add((id) => {
+      ended.push(id)
+    })
+    const messageId = share(ben)
+    const [cancelled, finished, left, timedOut] = [uid(), uid(), uid(), uid()]
+
+    transfers.request(cat, messageId, cancelled)
+    transfers.cancel(cat, cancelled, 'cancelled')
+    expect(ended).toEqual([cancelled])
+
+    transfers.request(cat, messageId, finished)
+    transfers.done(ben, finished)
+    expect(ended).toEqual([cancelled, finished])
+
+    transfers.request(dan, messageId, left)
+    rooms.disconnect(dan)
+    expect(ended).toEqual([cancelled, finished, left])
+
+    transfers.request(cat, messageId, timedOut)
+    vi.advanceTimersByTime(FILE_LIMITS.setupTimeoutMs + 10_000)
+    expect(ended).toEqual([cancelled, finished, left, timedOut])
+
+    // The room ending ends what is left in it.
+    const inRoom = uid()
+    transfers.request(cat, share(ben), inRoom)
+    rooms.deleteRoom(ana)
+    expect(ended).toEqual([cancelled, finished, left, timedOut, inRoom])
+  })
+
+  it('reset forgets every transfer and ticket, saying so for each', () => {
+    const { transfers, join, share } = fresh()
+    const ben = join('Ben')
+    const cat = join('Cat')
+    const ended: string[] = []
+    transfers.events.transferEnded.add((id) => {
+      ended.push(id)
+    })
+    const messageId = share(ben)
+    const [a, b] = [uid(), uid()]
+    transfers.request(cat, messageId, a)
+    transfers.request(cat, messageId, b)
+    transfers.relay(cat, a)
+    const ticket = frames(ben, 'file:relay-ticket')[0]?.ticket ?? ''
+
+    transfers.reset()
+
+    expect(ended.sort()).toEqual([a, b].sort())
+    expect(transfers.takeTicket(ticket)).toBeUndefined()
+    expect(transfers.signal(ben, a, { kind: 'end-of-candidates' })).toMatchObject({
+      ok: false,
+      code: 'not_found',
+    })
+    // Nothing is sent to anyone: the connections are what went away.
+    expect(cancels(ben)).toEqual([])
+    expect(cancels(cat)).toEqual([])
+    // And the service keeps working.
+    expect(transfers.request(cat, messageId, uid())).toEqual({ ok: true })
+  })
+
   it('relay from someone outside the transfer is forbidden', () => {
     const { transfers, join, share } = fresh()
     const ben = join('Ben')

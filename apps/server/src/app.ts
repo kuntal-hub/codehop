@@ -67,11 +67,18 @@ export function createApp(config: ServerConfig): App {
     uptimeMs,
   })
   const relay = createRelayServer({ transfers: control.transfers, logger })
+  // When the server ends or forgets a transfer, its relay stops with it.
+  control.transfers.events.transferEnded.add((transferId) => {
+    relay.closeTransfer(transferId)
+  })
 
   function simulateRestart(): void {
     control.disconnectAll()
     collab.disconnectAll()
     rooms.dispose()
+    // Connections that closed after the rooms were gone never ended their transfers.
+    control.transfers.reset()
+    relay.closeAll()
     budget.reset()
     bootId = randomUUID()
     startedAt = Date.now()
