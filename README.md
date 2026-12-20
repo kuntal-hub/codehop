@@ -99,6 +99,34 @@ checked against the fingerprint after it arrives, and discarded if it doesn't ma
   The file itself is never part of an export, and importing an export brings that line back as a
   plain text message.
 
+## Markdown preview
+
+A Markdown tab (`.md`) has a preview button next to its language, also **Markdown: Toggle
+preview** in the command palette and Ctrl/Cmd+Shift+V (on other tabs that key stays the browser's
+paste-as-plain-text). On a computer the preview opens beside the editor and scrolls with it; on a
+phone the button switches between editing and the preview. It updates live as anyone types, and
+whether it is open is your own choice, never shared with the room. It follows chat's safety rules:
+raw HTML is not rendered, unsafe links are removed, and images are shown as links instead of being
+loaded (loading them would reveal every viewer's IP address to the image's host).
+
+## Notifications
+
+Invites, join requests (for the host), chat messages, replies to you, shared files, becoming host
+and the room ending all go through one notification system, with no outside service:
+
+- **In the app:** a toast while you're looking at Codehop. Chat only notifies while the chat isn't
+  on screen or you're in another window, and never for history that arrives in the first 10
+  seconds after joining (a restored or imported room).
+- **Browser notifications:** turn them on from the bell or in Settings (the browser asks for
+  permission then, never before). They appear only while a Codehop tab is open, for example in the
+  background; once every Codehop tab is closed nothing arrives, because there is no push service.
+  On Android they go through the installed app's service worker; on iPhone they need the installed
+  app.
+- **The bell** in the status bar keeps the last 50 notifications of this page (nothing is stored),
+  with **Clear all**, **Do not disturb** (lists only; invites and join requests still toast because
+  they expire) and the browser switch. Settings also has **Chat messages: All / Replies to me /
+  Off**.
+
 ## Deploying
 
 You need the code in a GitHub (or GitLab/Bitbucket) repository, and free accounts on Render and on
