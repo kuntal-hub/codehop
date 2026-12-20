@@ -9,15 +9,19 @@ import { Codicon } from './Codicon'
 /**
  * Asks for the display name the first time, then shows it with an edit button.
  * `draft`/`setDraft` are lifted so parent actions can save an unsaved name before acting.
+ * `onSubmit`: what Enter does when no name is saved yet (the page's main action, which saves the
+ * name itself), so the first name doesn't take a second press.
  */
 export function NameField({
   draft,
   setDraft,
   autoFocus,
+  onSubmit,
 }: {
   draft: string
   setDraft: (v: string) => void
   autoFocus?: boolean
+  onSubmit?: () => void
 }) {
   const saved = usePrefs((s) => s.displayName)
   const [editing, setEditing] = useState(saved === null)
@@ -69,7 +73,9 @@ export function NameField({
             setDraft(e.target.value)
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') save()
+            if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+            if (saved === null && onSubmit) onSubmit()
+            else save()
           }}
         />
         {saved !== null && (

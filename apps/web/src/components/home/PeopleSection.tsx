@@ -224,7 +224,8 @@ export function PeopleSection({ beforeJoin }: { beforeJoin: () => boolean }) {
         </div>
       )}
 
-      <label className="text-fg flex items-center gap-2 text-xs">
+      {/* Wraps the hint as a whole under the label on narrow screens. */}
+      <label className="text-fg flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
         <input
           type="checkbox"
           data-testid="appear-offline"
@@ -233,7 +234,7 @@ export function PeopleSection({ beforeJoin }: { beforeJoin: () => boolean }) {
             setAppearOffline(e.target.checked)
           }}
         />
-        Appear offline
+        <span className="whitespace-nowrap">Appear offline</span>
         <span className="text-muted">
           {appearOffline
             ? '(your people can’t see that you’re online)'

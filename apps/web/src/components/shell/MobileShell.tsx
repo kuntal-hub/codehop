@@ -311,6 +311,8 @@ export function MobileShell() {
           pane(
             'people',
             <div className="bg-sidebar h-full overflow-y-auto">
+              {/* The desktop side bar's title, so the count below doesn't sit on the screen edge. */}
+              <h2 className="section-title flex h-[35px] shrink-0 items-center px-5">People</h2>
               <PeopleView />
             </div>,
           )}

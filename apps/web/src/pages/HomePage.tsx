@@ -87,6 +87,7 @@ export function HomePage() {
   function requireName(): boolean {
     const ok = ensureName(nameDraft)
     setNameError(!ok)
+    if (!ok) document.getElementById('display-name')?.focus()
     return ok
   }
 
@@ -150,8 +151,10 @@ export function HomePage() {
 
   return (
     <div className="flex h-full flex-col">
-      <main className="bg-editor flex flex-1 items-start justify-center overflow-y-auto px-4 py-10 sm:items-center">
-        <div className="w-full max-w-[720px]">
+      {/* Centred with auto margins, not align-items: centre, which pushes the top of a page taller
+          than the window above the scroll origin, out of reach. */}
+      <main className="bg-editor flex flex-1 justify-center overflow-y-auto px-4 py-10">
+        <div className="w-full max-w-[720px] sm:my-auto">
           <header className="mb-8 text-center">
             <div className="mb-3 inline-flex items-center gap-3">
               <img src="/favicon.svg" alt="" className="size-10" />
@@ -176,7 +179,14 @@ export function HomePage() {
           <WakeBanner />
 
           <div className="mx-auto mb-8 max-w-sm">
-            <NameField draft={nameDraft} setDraft={setNameDraft} autoFocus={savedName === null} />
+            <NameField
+              draft={nameDraft}
+              setDraft={(v) => {
+                setNameDraft(v)
+                setNameError(false)
+              }}
+              autoFocus={savedName === null}
+            />
             {nameError && (
               <p className="text-error mt-1 text-xs" role="alert">
                 Please enter your name first.

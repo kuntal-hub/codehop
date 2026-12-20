@@ -8,6 +8,9 @@ import { pauseCollab, resumeCollab } from './tabs/tabActions'
  * - While the page is visible, a heartbeat every 4 minutes keeps the free-tier server awake.
  * - A page hidden for 10 minutes closes its sockets, so forgotten tabs let the server sleep. It
  *   reconnects (and rejoins) the moment it is shown again.
+ * - A page left for another (kept by the browser's back/forward cache) closes its sockets at once:
+ *   the browser keeps them open otherwise, and the person stays "online" in the room they left
+ *   until the cached page is thrown away. Coming back with Back reconnects, as above.
  */
 export const HIDDEN_PAUSE_MS = 10 * 60_000
 
@@ -26,11 +29,15 @@ export function startLifecycle(): () => void {
     if (status === 'connected') lastBeat = Date.now()
   })
   document.addEventListener('visibilitychange', onVisibilityChange)
+  window.addEventListener('pagehide', onPageHide)
+  window.addEventListener('pageshow', onPageShow)
   const stop = () => {
     if (stopLifecycle !== stop) return
     stopLifecycle = null
     offStatus()
     document.removeEventListener('visibilitychange', onVisibilityChange)
+    window.removeEventListener('pagehide', onPageHide)
+    window.removeEventListener('pageshow', onPageShow)
     if (beatTimer) clearInterval(beatTimer)
     beatTimer = null
     if (hiddenTimer) clearTimeout(hiddenTimer)
@@ -55,6 +62,23 @@ function onVisibilityChange(): void {
     beatTimer = null
     hiddenTimer ??= setTimeout(pause, HIDDEN_PAUSE_MS)
   }
+}
+
+function onPageHide(event: PageTransitionEvent): void {
+  // Not persisted: the page is unloading and the browser closes the sockets itself.
+  if (!event.persisted) return
+  if (hiddenTimer) clearTimeout(hiddenTimer)
+  hiddenTimer = null
+  if (beatTimer) clearInterval(beatTimer)
+  beatTimer = null
+  if (paused) return
+  paused = true
+  control.stop()
+  pauseCollab()
+}
+
+function onPageShow(event: PageTransitionEvent): void {
+  if (event.persisted) onVisibilityChange()
 }
 
 function beat(): void {

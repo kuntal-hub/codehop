@@ -57,7 +57,15 @@ export function JoinLinkPage() {
                   </>
                 )}
               </h1>
-              <NameField draft={nameDraft} setDraft={setNameDraft} autoFocus={savedName === null} />
+              <NameField
+                draft={nameDraft}
+                setDraft={(v) => {
+                  setNameDraft(v)
+                  setNameError(false)
+                }}
+                autoFocus={savedName === null}
+                onSubmit={onJoin}
+              />
               {nameError && (
                 <p className="text-error -mt-3 text-xs" role="alert">
                   Please enter your name first.

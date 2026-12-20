@@ -85,7 +85,17 @@ function ShareForm({
       </p>
       {askName && (
         <div>
-          <NameField draft={nameDraft} setDraft={setNameDraft} autoFocus />
+          <NameField
+            draft={nameDraft}
+            setDraft={(v) => {
+              setNameDraft(v)
+              setNameError(false)
+            }}
+            autoFocus
+            onSubmit={() => {
+              if (!busy) void share()
+            }}
+          />
           {nameError && (
             <p className="text-error mt-1 text-xs" role="alert">
               Please enter your name first.

@@ -5,7 +5,7 @@ import {
   fileQuoteText,
   messageExcerpt,
 } from '@codehop/shared'
-import { memo, useState, type CSSProperties } from 'react'
+import { memo, useRef, useState, type CSSProperties } from 'react'
 import { toast } from 'sonner'
 import { Codicon } from '@/components/Codicon'
 import { Tooltip } from '@/components/ui/tooltip'
@@ -122,6 +122,7 @@ function ReplyQuote({ target, you }: { target: ChatEntry | undefined; you: strin
 
 function EditBox({ id, initial, onDone }: { id: string; initial: string; onDone: () => void }) {
   const [value, setValue] = useState(initial)
+  const focused = useRef(false)
   const valid = chatTextSchema.safeParse(value).success
   const save = () => {
     if (!valid) return
@@ -131,7 +132,13 @@ function EditBox({ id, initial, onDone }: { id: string; initial: string; onDone:
   return (
     <div className="flex flex-col gap-1.5">
       <textarea
-        autoFocus
+        // Focused with the caret at the end, where an edit usually goes.
+        ref={(el) => {
+          if (!el || focused.current) return
+          focused.current = true
+          el.focus()
+          el.setSelectionRange(el.value.length, el.value.length)
+        }}
         value={value}
         rows={Math.min(10, value.split('\n').length + 1)}
         aria-label="Edit message"

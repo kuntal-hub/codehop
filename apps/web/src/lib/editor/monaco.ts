@@ -54,6 +54,12 @@ import 'monaco-editor/features/tokenization/register.js'
 import 'monaco-editor/features/unicodeHighlighter/register.js'
 import 'monaco-editor/features/wordHighlighter/register.js'
 import 'monaco-editor/features/wordOperations/register.js'
+// The language services above load Monaco's internal/common/workers.js on first use, which adds
+// the CodeLens and drop-into-editor contributions to every editor made after it. Their services
+// must be registered before the first editor exists, or each new editor throws "depends on
+// UNKNOWN service" for them. These two modules only register those services.
+import 'monaco-editor/editor/contrib/codelens/browser/codeLensCache.js'
+import 'monaco-editor/editor/common/services/treeViewsDndService.js'
 
 // Syntax colouring (Monarch tokenizers, each loaded on first use by Monaco itself).
 import 'monaco-editor/languages/definitions/cpp/register.js' // c + cpp
