@@ -1,3 +1,4 @@
+import { LIMITS } from '@codehop/shared'
 import { describe, expect, it } from 'vitest'
 import { decodeHeader, encodeHeader, Reassembler, sliceChunks } from './chunks'
 
@@ -40,6 +41,27 @@ describe('sliceChunks + Reassembler', () => {
   })
 })
 
+describe('Reassembler guards', () => {
+  it('refuses an expected size that is not a safe non-negative integer', () => {
+    for (const bad of [NaN, Infinity, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => new Reassembler(bad)).toThrow()
+    }
+  })
+
+  it('refuses a zero-length chunk', () => {
+    const r = new Reassembler(10)
+    expect(() => r.push(new ArrayBuffer(0))).toThrow()
+  })
+})
+
+describe('sliceChunks guards', () => {
+  it('throws for a chunk size that is not a positive safe integer', async () => {
+    for (const bad of [0, -5, NaN, Infinity, 1.5]) {
+      await expect(sliceChunks(new Blob(['abc']), bad).next()).rejects.toThrow()
+    }
+  })
+})
+
 describe('header', () => {
   it('round-trips', () => {
     const h = { messageId: 'm1', size: 42, sha256: sha }
@@ -52,5 +74,14 @@ describe('header', () => {
     expect(decodeHeader('{"messageId":"m","size":1,"sha256":"XYZ"}')).toBeNull()
     expect(decodeHeader('{"messageId":"m","size":1.5,"sha256":"' + sha + '"}')).toBeNull()
     expect(decodeHeader('null')).toBeNull()
+  })
+
+  it('only accepts sizes from 1 byte up to the file limit', () => {
+    const h = (size: number) => encodeHeader({ messageId: 'm', size, sha256: sha })
+    expect(decodeHeader(h(0))).toBeNull()
+    expect(decodeHeader(h(LIMITS.maxFileBytes + 1))).toBeNull()
+    expect(decodeHeader(h(Number.MAX_SAFE_INTEGER))).toBeNull()
+    expect(decodeHeader(h(1))?.size).toBe(1)
+    expect(decodeHeader(h(LIMITS.maxFileBytes))?.size).toBe(LIMITS.maxFileBytes)
   })
 })

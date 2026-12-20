@@ -1,4 +1,4 @@
-import { FILE_LIMITS } from '@codehop/shared'
+import { FILE_LIMITS, LIMITS } from '@codehop/shared'
 
 /** First frame of a transfer: which file is coming, how big, and its fingerprint. */
 export interface Header {
@@ -21,7 +21,7 @@ export function decodeHeader(s: string): Header | null {
   if (typeof raw !== 'object' || raw === null) return null
   const { messageId, size, sha256 } = raw as Record<string, unknown>
   if (typeof messageId !== 'string' || messageId === '') return null
-  if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0) return null
+  if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 1 || size > LIMITS.maxFileBytes) return null
   if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) return null
   return { messageId, size, sha256 }
 }
@@ -31,6 +31,9 @@ export async function* sliceChunks(
   file: Blob,
   chunkBytes: number = FILE_LIMITS.chunkBytes,
 ): AsyncGenerator<ArrayBuffer> {
+  if (!Number.isSafeInteger(chunkBytes) || chunkBytes < 1) {
+    throw new Error('Chunk size must be a positive integer.')
+  }
   for (let offset = 0; offset < file.size; offset += chunkBytes) {
     yield await file.slice(offset, offset + chunkBytes).arrayBuffer()
   }
@@ -41,9 +44,14 @@ export class Reassembler {
   private readonly parts: ArrayBuffer[] = []
   private total = 0
 
-  constructor(private readonly expectedSize: number) {}
+  constructor(private readonly expectedSize: number) {
+    if (!Number.isSafeInteger(expectedSize) || expectedSize < 0) {
+      throw new Error('Expected size must be a non-negative integer.')
+    }
+  }
 
   push(chunk: ArrayBuffer): void {
+    if (chunk.byteLength === 0) throw new Error('Received an empty chunk.')
     if (this.total + chunk.byteLength > this.expectedSize) {
       throw new Error('Received more data than the file declared.')
     }
