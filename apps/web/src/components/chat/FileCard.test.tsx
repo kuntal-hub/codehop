@@ -115,6 +115,23 @@ describe('FileCard downloader', () => {
     expect(html).not.toContain('file-cancel')
   })
 
+  it('keeps saying Downloaded after the file becomes unavailable, with the note beside it', () => {
+    withDownload({ status: 'done', received: 1000 })
+    const html = render(message({ fileAvailable: false }))
+    expect(html).toContain('Downloaded')
+    expect(html).toContain('No longer available — ask Ana to share it again.')
+    // Downloading it again needs the sender, so Download is off.
+    expect(html).toContain('disabled=""')
+    expect(html).not.toContain('file-retry')
+  })
+
+  it('says only the unavailable note when nothing was downloaded', () => {
+    withDownload({ status: 'failed', error: 'Download failed. Try again.' })
+    const html = render(message({ fileAvailable: false }))
+    expect(html).not.toContain('Downloaded')
+    expect(html).toContain('No longer available')
+  })
+
   it('explains an insecure page, with Download disabled', () => {
     fake.secure = false
     const html = render(message())

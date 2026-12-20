@@ -133,6 +133,23 @@ function OtherStatus({ message }: { message: ChatEntry }) {
       ? FILES_INSECURE_MESSAGE
       : null
   if (note !== null) {
+    // "Downloaded" stays for the life of the page; downloading again needs the sender, so
+    // Download is off and the note says why.
+    if (download?.status === 'done') {
+      return (
+        <>
+          <div className="flex min-w-0 flex-col">
+            <span className="text-muted" data-testid="file-status">
+              Downloaded
+            </span>
+            <span className="text-muted min-w-0" data-testid="file-note">
+              {note}
+            </span>
+          </div>
+          <DownloadButton messageId={message.id} disabled />
+        </>
+      )
+    }
     return (
       <>
         <span className="text-muted min-w-0" data-testid="file-status">
