@@ -32,6 +32,7 @@ import { canExportNow, collectExport } from './export/exportRoom'
 import { control } from './connection'
 import {
   abortTransfers,
+  fileRequestRefused,
   fileUnavailable,
   onFileCancel,
   onFileDone,
@@ -363,6 +364,8 @@ function handleMessage(msg: ServerMessage): void {
       if (msg.requestType === 'invite:accept' || msg.requestType === 'room:join-person') {
         onPendingJoinFailed()
       }
+      // Shown on the file's card, not as a toast (see below).
+      if (msg.requestType === 'file:request') fileRequestRefused()
       if (msg.requestType === 'room:restore') {
         restoringCode = null
         exitRoom(

@@ -67,7 +67,10 @@ export class Reassembler {
     return this.total === this.expectedSize
   }
 
+  /** Hands the collected bytes over as one Blob (once: the chunks are let go, to save memory). */
   blob(): Blob {
-    return new Blob(this.parts)
+    const blob = new Blob(this.parts)
+    this.parts.length = 0
+    return blob
   }
 }

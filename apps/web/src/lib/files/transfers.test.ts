@@ -16,6 +16,7 @@ import type { RelayEvents, RelayTransport } from './relayClient'
 import {
   abortTransfers,
   cancelDownload,
+  fileRequestRefused,
   fileUnavailable,
   heldFileIds,
   holdFile,
@@ -348,6 +349,73 @@ describe('downloading', () => {
     const requests = sentOf('file:request')
     expect(requests).toHaveLength(2)
     expect(requests[1]?.transferId).not.toBe(first)
+  })
+
+  it('a relay that closes while its last frames are still being decrypted completes', async () => {
+    storage.set('cs.test.forceRelay', '1')
+    await addCards('m1')
+    startDownload('m1')
+    const transferId = transferOf('m1')
+    const holderKeys = await generateKeyPair()
+    onFileSignal({
+      type: 'file:signal',
+      transferId,
+      signal: { kind: 'key', publicKey: await exportPublicKey(holderKeys.publicKey) },
+    })
+    onRelayTicket({ type: 'file:relay-ticket', transferId, ticket: 't'.repeat(32) })
+    await vi.waitFor(() => expect(relays).toHaveLength(1))
+    const theirKey = sentOf('file:signal').find((m) => m.signal.kind === 'key')!.signal
+    if (theirKey.kind !== 'key') throw new Error('unreachable')
+    const key = await deriveTransferKey(holderKeys, theirKey.publicKey, transferId)
+    const frames = [
+      await encryptChunk(key, 0, new TextEncoder().encode(await headerFor('m1')).buffer),
+    ]
+    for (const [i, c] of chunksOf(BYTES).entries()) frames.push(await encryptChunk(key, i + 1, c))
+
+    const relay = relays[0]!
+    relay.events.onOpen()
+    // The holder sent everything and the relay closed before this page decrypted it all.
+    for (const f of frames) relay.events.onMessage(f)
+    relay.events.onClose(1000)
+
+    await vi.waitFor(() => expect(download('m1')?.status).toBe('done'))
+    expect(saved[0]?.bytes).toEqual(BYTES)
+  })
+
+  it('a finished download says done before its slot goes to a queued one', async () => {
+    await addCards('a', 'b', 'c', 'd')
+    for (const id of ['a', 'b', 'c', 'd']) startDownload(id)
+    const direct = openDirect(transferOf('a'))
+    direct.events.onMessage(await headerFor('a'))
+    for (const c of chunksOf(BYTES)) direct.events.onMessage(c)
+
+    await vi.waitFor(() => expect(download('a')?.status).toBe('done'))
+    const done = h.sent.findIndex((m) => m.type === 'file:done')
+    const fourth = h.sent.findIndex((m) => m.type === 'file:request' && m.messageId === 'd')
+    expect(done).toBeGreaterThanOrEqual(0)
+    expect(fourth).toBeGreaterThan(done)
+  })
+
+  it('a request the server refuses fails the oldest download not answered yet', async () => {
+    await addCards('a', 'b', 'c')
+    for (const id of ['a', 'b', 'c']) startDownload(id)
+    onFileSignal({
+      type: 'file:signal',
+      transferId: transferOf('a'),
+      signal: { kind: 'offer', sdp: 'v=0' },
+    })
+
+    fileRequestRefused()
+    expect(download('a')?.status).toBe('connecting')
+    expect(download('b')).toMatchObject({ status: 'failed', error: 'Download failed. Try again.' })
+    expect(download('c')?.status).toBe('waiting')
+    // The server never registered it: nothing to cancel.
+    expect(sentOf('file:cancel')).toEqual([])
+
+    fileRequestRefused()
+    expect(download('c')?.status).toBe('failed')
+    fileRequestRefused()
+    expect(download('a')?.status).toBe('connecting')
   })
 
   it('file:cancel from the holder fails the download; releaseFile aborts its uploads', async () => {

@@ -492,7 +492,10 @@ class Download extends Transfer {
         this.decrypting = this.decrypting.then(() => this.decrypt(data))
       },
       onClose: () => {
-        if (!this.reassembler.complete) this.relayFailed()
+        // Frames that arrived before the close may still be decrypting.
+        void this.decrypting.then(() => {
+          if (!this.reassembler.complete) this.relayFailed()
+        })
       },
     }
   }
@@ -558,8 +561,8 @@ class Download extends Transfer {
       this.fail(INTACT_ERROR, 'failed')
       return
     }
-    this.stop()
-    control.send({ type: 'file:done', transferId: this.transferId })
+    // Done is sent before the slot is reused: the server counts this transfer until then.
+    this.stop('done')
     try {
       await saveFile(blob, this.card.name)
       patchDownload(this.messageId, { status: 'done', received: this.card.size })
@@ -568,13 +571,23 @@ class Download extends Transfer {
     }
   }
 
-  /** Ends the download (telling the holder why, if given) and frees its slot. */
-  stop(cancel?: 'cancelled' | 'failed'): void {
+  /**
+   * Ends the download and frees its slot. `end` is told to the server first (done, or why it was
+   * cancelled), so it stops counting this transfer before the next request arrives.
+   */
+  stop(end?: 'done' | 'cancelled' | 'failed'): void {
     if (this.ended) return
     this.close()
-    if (cancel) control.send({ type: 'file:cancel', transferId: this.transferId, reason: cancel })
+    const { transferId } = this
+    if (end === 'done') control.send({ type: 'file:done', transferId })
+    else if (end) control.send({ type: 'file:cancel', transferId, reason: end })
     if (downloads.get(this.messageId) === this) downloads.delete(this.messageId)
     nextDownloads()
+  }
+
+  /** Nothing has come from the holder yet. */
+  get unanswered(): boolean {
+    return !this.answered
   }
 
   fail(error: string, cancel?: 'cancelled' | 'failed'): void {
@@ -643,6 +656,20 @@ export function fileUnavailable(messageId: string): void {
     patchDownload(messageId, { status: 'failed', error: GONE_ERROR })
   }
   downloads.get(messageId)?.fail(GONE_ERROR)
+}
+
+/**
+ * The server refused a `file:request` (a `room:error`, which carries no transfer id). It answers
+ * requests in order and only refusals get a reply, so this fails the oldest download the holder
+ * hasn't answered yet. It never became a transfer: there is nothing to cancel.
+ */
+export function fileRequestRefused(): void {
+  for (const download of downloads.values()) {
+    if (download.unanswered) {
+      download.fail(CANCEL_ERRORS.failed)
+      return
+    }
+  }
 }
 
 /**

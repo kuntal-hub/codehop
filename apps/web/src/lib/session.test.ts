@@ -215,7 +215,13 @@ describe('the server session', () => {
     expect(useChat.getState().messages[0]?.fileAvailable).toBe(false)
 
     vi.mocked(toast.error).mockClear()
-    for (const requestType of ['file:signal', 'file:done', 'file:cancel', 'file:relay']) {
+    for (const requestType of [
+      'file:request',
+      'file:signal',
+      'file:done',
+      'file:cancel',
+      'file:relay',
+    ]) {
       receive({
         type: 'room:error',
         code: 'not_found',
