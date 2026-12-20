@@ -1,7 +1,15 @@
-import type { ChatMessage, ClientMessageOf, RoomView } from '@codehop/shared'
+import {
+  FILE_LIMITS,
+  LIMITS,
+  sanitizeFileName,
+  type ChatMessage,
+  type ClientMessageOf,
+  type RoomView,
+} from '@codehop/shared'
 import { toast } from 'sonner'
 import { monotonicFactory } from 'ulid'
 import { useChat } from '@/store/chat'
+import { useConnection } from '@/store/connection'
 import { shell } from '@/store/ui'
 import {
   applyDeleted,
@@ -14,6 +22,9 @@ import {
 import { useRoom } from '@/store/room'
 import { copyWithToast } from '../clipboard'
 import { control } from '../connection'
+import { sha256Hex } from '../files/fileHash'
+import { canShareFiles } from '../files/secure'
+import { holdFile, releaseFile } from '../files/transfers'
 import { autoCopyMessage } from './autoCopy'
 
 const nextId = monotonicFactory()
@@ -52,13 +63,114 @@ export function sendChat(text: string): void {
   lastTypingSent = 0
 }
 
-function sendFrame(m: ChatEntry): ClientMessageOf<'chat:send'> {
-  return {
-    type: 'chat:send',
-    id: m.id,
-    text: m.text,
-    ...(m.replyTo !== undefined ? { replyTo: m.replyTo } : {}),
+function sendFrame(m: ChatEntry): ClientMessageOf<'chat:send'> | ClientMessageOf<'chat:send-file'> {
+  const replyTo = m.replyTo !== undefined ? { replyTo: m.replyTo } : {}
+  if (m.file) return { type: 'chat:send-file', id: m.id, file: m.file, ...replyTo }
+  return { type: 'chat:send', id: m.id, text: m.text, ...replyTo }
+}
+
+export const FILES_OFFLINE_MESSAGE = 'You’re offline — files can’t be shared right now.'
+export const FILES_INSECURE_MESSAGE = 'Sharing files needs a secure (https) page.'
+
+/** Whether files can be shared now; if not, says why in a toast. */
+function canShareNow(): boolean {
+  if (!canShareFiles()) {
+    toast.error(FILES_INSECURE_MESSAGE)
+    return false
   }
+  if (useConnection.getState().status !== 'connected') {
+    toast.error(FILES_OFFLINE_MESSAGE)
+    return false
+  }
+  return true
+}
+
+/** Opens the browser's file picker and shares what is picked (the palette's way in). */
+export function pickAndShareFiles(): void {
+  if (!canShareNow()) return
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.multiple = true
+  input.hidden = true
+  input.addEventListener('change', () => {
+    void shareFiles([...(input.files ?? [])])
+    input.remove()
+  })
+  input.addEventListener('cancel', () => {
+    input.remove()
+  })
+  document.body.append(input)
+  input.click()
+}
+
+/**
+ * Shares files in chat: each shows as a card ("Preparing…") while its fingerprint is computed,
+ * then is sent. This page keeps the file in memory and serves downloads of it. Refuses (with a
+ * toast) when offline or on an insecure page, empty files, files over the limit, and any beyond
+ * the first 5. A reply being written is sent with the files.
+ */
+export async function shareFiles(files: File[]): Promise<void> {
+  if (files.length === 0 || !canShareNow()) return
+  const { info, members } = useRoom.getState()
+  if (!info) return
+  if (files.length > FILE_LIMITS.maxPerPick) {
+    const n = String(FILE_LIMITS.maxPerPick)
+    toast.error(`You can share ${n} files at a time. The first ${n} were sent.`)
+  }
+  const me = members.find((m) => m.memberId === info.you)
+  const { replyingTo } = useChat.getState()
+  const accepted: { id: string; file: File }[] = []
+  const entries: ChatEntry[] = []
+  for (const file of files.slice(0, FILE_LIMITS.maxPerPick)) {
+    const name = sanitizeFileName(file.name)
+    if (file.size === 0) {
+      toast.error('That file is empty.')
+      continue
+    }
+    if (file.size > LIMITS.maxFileBytes) {
+      toast.error(`${name} is larger than 25 MB.`)
+      continue
+    }
+    const id = nextId()
+    accepted.push({ id, file })
+    entries.push({
+      id,
+      authorId: info.you,
+      authorName: me?.name ?? 'Me',
+      text: '',
+      createdAt: Date.now(),
+      version: 1,
+      pending: true,
+      preparing: true,
+      file: { name, size: file.size, type: file.type.slice(0, 100), sha256: '' },
+      ...(replyingTo !== null ? { replyTo: replyingTo } : {}),
+    })
+    holdFile(id, file)
+  }
+  if (entries.length === 0) return
+  useChat.setState((s) => ({ messages: [...s.messages, ...entries], replyingTo: null }))
+  for (const { id, file } of accepted) await sendPrepared(id, file)
+}
+
+/** Fingerprints a file, then sends its message (now, or after reconnecting). */
+async function sendPrepared(id: string, file: File): Promise<void> {
+  let sha256: string
+  try {
+    sha256 = await sha256Hex(file)
+  } catch {
+    const name = useChat.getState().messages.find((m) => m.id === id)?.file?.name ?? 'That file'
+    useChat.setState((s) => ({ messages: s.messages.filter((m) => m.id !== id) }))
+    releaseFile(id)
+    toast.error(`${name} couldn’t be read.`)
+    return
+  }
+  const entry = useChat.getState().messages.find((m) => m.id === id)
+  // Stopped (or the room left) while preparing.
+  if (!entry?.file || entry.preparing !== true) return
+  const { preparing: _preparing, ...rest } = entry
+  const ready: ChatEntry = { ...rest, file: { ...entry.file, sha256 } }
+  useChat.setState((s) => ({ messages: s.messages.map((m) => (m.id === id ? ready : m)) }))
+  control.send(sendFrame(ready))
 }
 
 /** Starts a reply to `id` and puts the cursor in the chat input. */
@@ -111,6 +223,8 @@ export function editChat(id: string, text: string): void {
 export function deleteChat(id: string): void {
   const entry = useChat.getState().messages.find((m) => m.id === id)
   if (!entry || entry.deleted) return
+  // Stop sharing: drop the file and cancel its transfers.
+  if (entry.file) releaseFile(id)
   if (entry.pending) {
     useChat.setState((s) => ({ messages: s.messages.filter((m) => m.id !== id) }))
     // If the send already went out, this deletes it; otherwise the server ignores it.
@@ -162,7 +276,8 @@ export function onRoomJoined(state: RoomView, restoring = false): void {
   useChat.setState({ messages, queued: [], typing: {} })
 
   for (const m of messages) {
-    if (m.pending) control.send(sendFrame(m))
+    // A file still being fingerprinted is sent when it is ready.
+    if (m.pending && m.preparing !== true) control.send(sendFrame(m))
   }
   for (const op of local.queued) {
     control.send(
@@ -181,7 +296,8 @@ export function onChatMessage(message: ChatMessage): void {
     return { messages: applyIncoming(s.messages, message), typing }
   })
   const you = useRoom.getState().info?.you
-  if (isNew && message.authorId !== you && message.system !== true) void autoCopyMessage(message)
+  const copyable = message.system !== true && message.file === undefined
+  if (isNew && message.authorId !== you && copyable) void autoCopyMessage(message)
 }
 
 export function onChatEdited(message: ChatMessage): void {
@@ -189,6 +305,8 @@ export function onChatEdited(message: ChatMessage): void {
 }
 
 export function onChatDeleted(id: string): void {
+  // Someone else (the host) may have removed a file we share.
+  releaseFile(id)
   useChat.setState((s) => ({ messages: applyDeleted(s.messages, id) }))
 }
 

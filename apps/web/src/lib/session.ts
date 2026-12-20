@@ -34,11 +34,13 @@ import {
   abortTransfers,
   fileRequestRefused,
   fileUnavailable,
+  heldFileIds,
   onFileCancel,
   onFileDone,
   onFileRequest,
   onFileSignal,
   onRelayTicket,
+  releaseAllFiles,
 } from './files/transfers'
 import { clearRoomSession, loadRoomSession, saveRoomSession } from './identity'
 import { startLifecycle } from './lifecycle'
@@ -190,6 +192,7 @@ function exitRoom(error: RoomError | null, opts: { keepSession?: boolean } = {})
   resetFlow()
   setJoinRequests([])
   abortTransfers()
+  releaseAllFiles()
   useRoom.setState({ ...EMPTY_ROOM, error })
   resetChatState()
   resetTabs()
@@ -329,7 +332,12 @@ function handleMessage(msg: ServerMessage): void {
       const { state } = msg
       const before = useRoom.getState()
       const created = before.intent?.kind === 'create'
-      if (before.info?.code !== state.code) resetSentInvites()
+      const sameRoom = before.info?.code === state.code
+      if (!sameRoom) {
+        resetSentInvites()
+        // Files shared in another room can't be downloaded here.
+        releaseAllFiles()
+      }
       const restoring = restoringCode === state.code
       const importJob = pendingImport
       resetFlow()
@@ -352,6 +360,9 @@ function handleMessage(msg: ServerMessage): void {
       setJoinRequests(state.viewerRole === 'host' ? state.joinRequests : [])
       notePeople()
       onRoomJoined(state, restoring)
+      // Back in the room with files still open on this page: they are downloadable again.
+      const held = heldFileIds()
+      if (sameRoom && held.length > 0) control.send({ type: 'chat:file-claim', ids: held })
       onTabsJoined(state)
       if (restoring) sendRestoredChat(state.code)
       if (importJob) runImport(importJob)
@@ -471,6 +482,8 @@ function handleMessage(msg: ServerMessage): void {
         // The server already took us out of any room we were in.
         if (useRoom.getState().info) {
           setJoinRequests([])
+          abortTransfers()
+          releaseAllFiles()
           resetChatState()
           resetTabs()
           resetSentInvites()

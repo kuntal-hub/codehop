@@ -1,7 +1,10 @@
 import type { ChatMessage } from '@codehop/shared'
 
-/** A message in the UI. `pending` = sent locally, not yet confirmed by the server (⏳). */
-export type ChatEntry = ChatMessage & { pending?: true }
+/**
+ * A message in the UI. `pending` = sent locally, not yet confirmed by the server (⏳).
+ * `preparing` = a file being fingerprinted: it isn't sent until that is done (its `sha256` is empty).
+ */
+export type ChatEntry = ChatMessage & { pending?: true; preparing?: true }
 
 /** Edits/deletes made while offline, replayed in order after reconnecting. */
 export type QueuedOp = { kind: 'edit'; id: string; text: string } | { kind: 'delete'; id: string }
@@ -38,7 +41,14 @@ export function applyEdited(list: ChatEntry[], message: ChatMessage): ChatEntry[
 export function applyDeleted(list: ChatEntry[], id: string): ChatEntry[] {
   return list.map((m) => {
     if (m.id !== id) return m
-    const { pending: _pending, editedAt: _edited, ...rest } = m
+    const {
+      pending: _pending,
+      preparing: _preparing,
+      editedAt: _edited,
+      file: _file,
+      fileAvailable: _available,
+      ...rest
+    } = m
     return { ...rest, text: '', deleted: true as const }
   })
 }

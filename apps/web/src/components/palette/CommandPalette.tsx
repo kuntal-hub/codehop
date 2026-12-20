@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { TabIcon } from '@/components/editor/TabIcon'
 import { deleteRoom } from '@/lib/admin'
-import { copyLastMessage } from '@/lib/chat/chatActions'
+import { copyLastMessage, pickAndShareFiles } from '@/lib/chat/chatActions'
 import { copyWithToast } from '@/lib/clipboard'
 import { roomLink } from '@/lib/config'
 import {
@@ -480,6 +480,14 @@ function PageContent({
             onSelect={run(copyLastMessage)}
           >
             Copy last message
+          </Item>
+          <Item
+            value="Share a file in chat"
+            keywords={['attach', 'upload', 'send file']}
+            icon="attach"
+            onSelect={run(pickAndShareFiles)}
+          >
+            Share a file in chat…
           </Item>
           <Item
             value="Toggle auto-copy"

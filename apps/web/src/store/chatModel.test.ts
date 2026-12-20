@@ -62,6 +62,15 @@ describe('chat model', () => {
     expect(applyFileStatus(list, 'zzz', false)).toBe(list)
   })
 
+  it('drops the file of a deleted file message', () => {
+    const file = { name: 'a.txt', size: 1, type: '', sha256: '0'.repeat(64) }
+    const list: ChatEntry[] = [{ ...msg('f', { text: '', file, fileAvailable: true }) }]
+    const [deleted] = applyDeleted(list, 'f')
+    expect(deleted).toMatchObject({ id: 'f', deleted: true })
+    expect(deleted).not.toHaveProperty('file')
+    expect(deleted).not.toHaveProperty('fileAvailable')
+  })
+
   it('keeps unconfirmed local messages when rejoining', () => {
     const local = [msg('a'), pending('p1'), pending('p2'), pending('gone')]
     const merged = mergeJoined([msg('a'), msg('p1')], ['gone'], local)

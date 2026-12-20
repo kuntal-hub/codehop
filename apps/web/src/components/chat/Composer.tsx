@@ -1,6 +1,7 @@
 import {
   chatTextSchema,
   colorForMember,
+  fileQuoteText,
   LIMITS,
   messageExcerpt,
   utf8ByteLength,
@@ -14,8 +15,16 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { Codicon } from '@/components/Codicon'
-import { cancelReply, revealMessage, sendChat, signalTyping } from '@/lib/chat/chatActions'
+import {
+  FILES_INSECURE_MESSAGE,
+  cancelReply,
+  revealMessage,
+  sendChat,
+  shareFiles,
+  signalTyping,
+} from '@/lib/chat/chatActions'
 import { detectCode, fence } from '@/lib/chat/pasteDetect'
+import { canShareFiles } from '@/lib/files/secure'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/store/chat'
 import { useConnection } from '@/store/connection'
@@ -94,6 +103,8 @@ export function Composer() {
   const [undo, setUndo] = useState<UndoState | null>(null)
   const ref = useRef<HTMLTextAreaElement>(null)
   const pendingCaret = useRef<number | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const canShare = canShareFiles()
   const connected = useConnection((s) => s.status === 'connected')
   const replyingTo = useChat((s) => s.replyingTo)
   const replyTarget = useChat((s) =>
@@ -149,6 +160,12 @@ export function Composer() {
 
   function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
     const pasted = e.clipboardData.getData('text/plain')
+    // A pasted file (a screenshot, a file copied in the file manager) is shared, not typed.
+    if (pasted === '' && e.clipboardData.files.length > 0) {
+      e.preventDefault()
+      void shareFiles([...e.clipboardData.files])
+      return
+    }
     const guess = detectCode(pasted)
     if (!guess) return
     const el = e.currentTarget
@@ -200,7 +217,9 @@ export function Composer() {
               ? 'var(--vsc-button-bg)'
               : colorForMember(replyTarget.authorId).color
           }
-          excerpt={messageExcerpt(replyTarget.text)}
+          excerpt={messageExcerpt(
+            replyTarget.file ? fileQuoteText(replyTarget.file) : replyTarget.text,
+          )}
           onJump={() => revealMessage(replyTarget.id)}
           onCancel={() => {
             cancelReply()
@@ -259,6 +278,31 @@ export function Composer() {
               {formatKb(bytes)} / {formatKb(LIMITS.maxMessageBytes)}
             </span>
           )}
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            hidden
+            data-testid="chat-attach-input"
+            onChange={(e) => {
+              void shareFiles([...(e.target.files ?? [])])
+              // The same file can be picked again.
+              e.target.value = ''
+            }}
+          />
+          <button
+            type="button"
+            aria-label="Share a file"
+            title={canShare ? 'Share a file' : FILES_INSECURE_MESSAGE}
+            disabled={!canShare}
+            data-testid="chat-attach"
+            onClick={() => {
+              fileInput.current?.click()
+            }}
+            className="text-muted hover:text-fg hover:bg-list-hover flex size-7 shrink-0 items-center justify-center rounded-[4px] disabled:opacity-50 disabled:hover:bg-transparent [@media(pointer:coarse)]:size-10"
+          >
+            <Codicon name="attach" />
+          </button>
           <button
             type="button"
             aria-label="Send message"

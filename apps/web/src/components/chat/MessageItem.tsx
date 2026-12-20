@@ -1,4 +1,10 @@
-import { LIMITS, chatTextSchema, colorForMember, messageExcerpt } from '@codehop/shared'
+import {
+  LIMITS,
+  chatTextSchema,
+  colorForMember,
+  fileQuoteText,
+  messageExcerpt,
+} from '@codehop/shared'
 import { memo, useState, type CSSProperties } from 'react'
 import { toast } from 'sonner'
 import { Codicon } from '@/components/Codicon'
@@ -9,6 +15,7 @@ import { openMessageAsTab } from '@/lib/tabs/tabActions'
 import { cn } from '@/lib/utils'
 import type { ChatEntry } from '@/store/chatModel'
 import { useTabs } from '@/store/tabs'
+import { FileCard } from './FileCard'
 import { Markdown } from './Markdown'
 
 function formatTime(ts: number): string {
@@ -103,7 +110,11 @@ function ReplyQuote({ target, you }: { target: ChatEntry | undefined; you: strin
         {name}
       </span>
       <span className="text-muted line-clamp-2 break-words">
-        {target.deleted ? <i>Message deleted</i> : messageExcerpt(target.text)}
+        {target.deleted ? (
+          <i>Message deleted</i>
+        ) : (
+          messageExcerpt(target.file ? fileQuoteText(target.file) : target.text)
+        )}
       </span>
     </button>
   )
@@ -195,7 +206,9 @@ export const MessageItem = memo(function MessageItem({
     )
   }
 
-  const canEdit = isOwn && !message.deleted && !message.pending
+  const isFile = message.file !== undefined
+  // A shared file is never edited, and has no text to copy or open as a tab.
+  const canEdit = isOwn && !message.deleted && !message.pending && !isFile
   const canDelete = (isOwn || canModerate) && !message.deleted
   const accent = isOwn ? 'var(--vsc-button-bg)' : colorForMember(message.authorId).color
 
@@ -266,9 +279,13 @@ export const MessageItem = memo(function MessageItem({
       ) : (
         <>
           {message.replyTo !== undefined && <ReplyQuote target={replyTarget} you={you} />}
-          <div data-testid="chat-text">
-            <Markdown text={message.text} />
-          </div>
+          {isFile ? (
+            <FileCard message={message} isOwn={isOwn} />
+          ) : (
+            <div data-testid="chat-text">
+              <Markdown text={message.text} />
+            </div>
+          )}
         </>
       )}
       {!message.deleted && (message.pending || message.editedAt !== undefined) && (
@@ -312,14 +329,16 @@ export const MessageItem = memo(function MessageItem({
           }}
         />
       )}
-      <ActionButton
-        icon="copy"
-        label="Copy message"
-        onClick={() => {
-          void copyWithToast(message.text, 'Message copied')
-        }}
-      />
-      {canOpenAsTab && (
+      {!isFile && (
+        <ActionButton
+          icon="copy"
+          label="Copy message"
+          onClick={() => {
+            void copyWithToast(message.text, 'Message copied')
+          }}
+        />
+      )}
+      {canOpenAsTab && !isFile && (
         <ActionButton
           icon="go-to-file"
           label="Open as new tab"
