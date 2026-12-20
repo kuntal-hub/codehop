@@ -26,6 +26,7 @@ below was proposed in conversation. Two features, built together.
 ## Approaches considered
 
 Preview:
+
 1. **Reuse the chat's react-markdown + remark-gfm + Shiki pipeline in a pane next to the editor
    (chosen).** Already in the bundle, already sanitised, consistent look.
 2. Monaco/CodeMirror built-in preview: neither has one; CodeMirror only on touch, Monaco only on
@@ -34,6 +35,7 @@ Preview:
    the room through the server's tab list, but preview is a personal view. Rejected.
 
 Notifications:
+
 1. **One client-side notifier (`notify()`) with an in-memory store, sonner for in-app toasts, and
    the Notification API (via the service worker registration where needed) for system
    notifications (chosen).** No server change.
@@ -77,7 +79,7 @@ Notifications:
     opened.
   - Do-not-disturb on: nothing else happens (list + badge only). Join requests and invites still
     show their toast, because they expire and need an answer — call: they're the whole point.
-    *(Builder: keep that exception, it is deliberate.)*
+    _(Builder: keep that exception, it is deliberate.)_
   - Page visible and focused (`document.visibilityState === 'visible' && document.hasFocus()`):
     in-app toast (sonner, as today).
   - Otherwise, if browser notifications are on and permission is `granted`: a system
@@ -90,18 +92,18 @@ Notifications:
     notification's id so the page runs `onOpen`). The service worker is production-only; in dev
     the constructor path is used.
 - Events wired through `notify()`:
-  | Event | Title / body | Toast action | OS notification |
-  |---|---|---|---|
-  | Invite received | "Ana invited you to a room" | Join / Decline (existing) | yes |
-  | Join request (host) | "Ana wants to join" / device · IP | Approve / Deny (existing) | yes |
-  | Chat message from someone else, while chat isn't on screen or the page isn't focused | "Ana" / excerpt (`messageExcerpt`) | "Open chat" | yes, tag per room, one at a time |
-  | Reply to your message | "Ana replied to you" / excerpt | "Open chat" | yes |
-  | File shared in chat | "Ana shared report.pdf" | "Open chat" | yes |
-  | You became host | "You're now the host" | — | yes |
-  | Removed / room ended | existing ended screen text | — | yes (only if not focused) |
-  The existing "N of your people are online" suggestion goes through `notify()` too (no OS
-  notification). Feedback toasts ("Copied", errors from your own actions) stay plain sonner
-  toasts and are not listed.
+  | Event                                                                                     | Title / body                       | Toast action              | OS notification                  |
+  | ----------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------- | -------------------------------- |
+  | Invite received                                                                           | "Ana invited you to a room"        | Join / Decline (existing) | yes                              |
+  | Join request (host)                                                                       | "Ana wants to join" / device · IP  | Approve / Deny (existing) | yes                              |
+  | Chat message from someone else, while chat isn't on screen or the page isn't focused      | "Ana" / excerpt (`messageExcerpt`) | "Open chat"               | yes, tag per room, one at a time |
+  | Reply to your message                                                                     | "Ana replied to you" / excerpt     | "Open chat"               | yes                              |
+  | File shared in chat                                                                       | "Ana shared report.pdf"            | "Open chat"               | yes                              |
+  | You became host                                                                           | "You're now the host"              | —                         | yes                              |
+  | Removed / room ended                                                                      | existing ended screen text         | —                         | yes (only if not focused)        |
+  | The existing "N of your people are online" suggestion goes through `notify()` too (no OS  |
+  | notification). Feedback toasts ("Copied", errors from your own actions) stay plain sonner |
+  | toasts and are not listed.                                                                |
 - Chat rules: only live messages (not history delivered on join/restore, not your own, not
   system messages, not edits). Restored and imported history is broadcast as ordinary
   `chat:message` events, so nothing chat-related notifies during the first 10 s after

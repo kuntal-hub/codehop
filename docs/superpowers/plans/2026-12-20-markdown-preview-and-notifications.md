@@ -38,53 +38,72 @@
 ### Task 1: Notification model and store
 
 **Files:**
+
 - Create: `apps/web/src/lib/notifications/model.ts`
 - Create: `apps/web/src/lib/notifications/model.test.ts`
 - Create: `apps/web/src/store/notifications.ts`
 
 **Interfaces:**
+
 - Produces (model.ts, pure, no imports from stores):
   ```ts
   export type NotificationKind =
-    | 'invite' | 'join-request' | 'chat' | 'reply' | 'file' | 'host' | 'room-ended' | 'people'
+    'invite' | 'join-request' | 'chat' | 'reply' | 'file' | 'host' | 'room-ended' | 'people'
   export interface NotificationEntry {
-    id: string            // ulid
-    key?: string          // replaces an entry with the same key (e.g. 'join-<requestId>')
+    id: string // ulid
+    key?: string // replaces an entry with the same key (e.g. 'join-<requestId>')
     kind: NotificationKind
     title: string
     body?: string
-    at: number            // Date.now()
+    at: number // Date.now()
     read: boolean
-    open?: () => void     // what clicking the entry does
+    open?: () => void // what clicking the entry does
   }
   export const MAX_ENTRIES = 50
   export function addEntry(list: NotificationEntry[], entry: NotificationEntry): NotificationEntry[]
   export function markAllRead(list: NotificationEntry[]): NotificationEntry[]
   export function unreadCount(list: NotificationEntry[]): number
-  export interface Delivery { toast: boolean; system: boolean }
+  export interface Delivery {
+    toast: boolean
+    system: boolean
+  }
   export function delivery(o: {
-    pageActive: boolean; dnd: boolean; urgent: boolean; inApp: boolean
-    wantsSystem: boolean; systemAllowed: boolean
+    pageActive: boolean
+    dnd: boolean
+    urgent: boolean
+    inApp: boolean
+    wantsSystem: boolean
+    systemAllowed: boolean
   }): Delivery
   export type ChatNotifyPref = 'all' | 'replies' | 'off'
   export function chatNotice(o: {
-    message: ChatMessage; you: string | undefined; repliedToMine: boolean
-    pref: ChatNotifyPref; chatOnScreen: boolean; pageActive: boolean; settling: boolean
+    message: ChatMessage
+    you: string | undefined
+    repliedToMine: boolean
+    pref: ChatNotifyPref
+    chatOnScreen: boolean
+    pageActive: boolean
+    settling: boolean
   }): 'chat' | 'reply' | 'file' | null
   export const SETTLING_MS = 10_000
   ```
   (`ChatMessage` is the shared type that `lib/chat/chatActions.ts` already imports.)
 - Produces (store/notifications.ts):
+
   ```ts
-  export const useNotifications: UseBoundStore<StoreApi<{
-    entries: NotificationEntry[]
-    dnd: boolean; browser: boolean; chat: ChatNotifyPref
-  }>>
+  export const useNotifications: UseBoundStore<
+    StoreApi<{
+      entries: NotificationEntry[]
+      dnd: boolean
+      browser: boolean
+      chat: ChatNotifyPref
+    }>
+  >
   export function pushEntry(entry: NotificationEntry): void
   export function markNotificationsRead(): void
   export function clearNotifications(): void
   export function setDnd(on: boolean): void
-  export function setBrowserPref(on: boolean): void   // stores only; permission is Task 2
+  export function setBrowserPref(on: boolean): void // stores only; permission is Task 2
   export function setChatPref(pref: ChatNotifyPref): void
   ```
 
@@ -120,6 +139,7 @@
 ### Task 2: notify() and browser notifications
 
 **Files:**
+
 - Create: `apps/web/src/lib/notifications/system.ts`
 - Create: `apps/web/src/lib/notifications/system.test.ts`
 - Create: `apps/web/src/lib/notifications/notify.ts`
@@ -128,6 +148,7 @@
 - Modify: `apps/web/src/main.tsx` (call `initSystemNotifications()` once at startup)
 
 **Interfaces:**
+
 - Consumes: Task 1's `delivery`, `pushEntry`, `useNotifications`.
 - Produces (system.ts):
   ```ts
@@ -136,23 +157,30 @@
   export function requestBrowserPermission(): Promise<BrowserPermission>
   export function pageActive(): boolean // visibilityState === 'visible' && document.hasFocus()
   export function showSystemNotification(o: {
-    id: string; title: string; body?: string; tag?: string; onClick?: () => void
+    id: string
+    title: string
+    body?: string
+    tag?: string
+    onClick?: () => void
   }): void
   export function closeSystemNotification(tag: string): void
   export function initSystemNotifications(): void
   ```
 - Produces (notify.ts):
+
   ```ts
   export interface NotifyInput {
-    kind: NotificationKind; title: string; body?: string
-    key?: string          // also used as the sonner toast id and the system notification tag
+    kind: NotificationKind
+    title: string
+    body?: string
+    key?: string // also used as the sonner toast id and the system notification tag
     durationMs?: number
     action?: { label: string; onClick: () => void }
     cancel?: { label: string; onClick: () => void }
-    open?: () => void     // entry click and system-notification click
-    urgent?: boolean      // still toasts during do-not-disturb (invites, join requests)
-    inApp?: boolean       // default true
-    system?: boolean      // default true
+    open?: () => void // entry click and system-notification click
+    urgent?: boolean // still toasts during do-not-disturb (invites, join requests)
+    inApp?: boolean // default true
+    system?: boolean // default true
   }
   export function notify(input: NotifyInput): void
   export function dismissNotification(key: string): void // toast.dismiss + closeSystemNotification
@@ -178,6 +206,7 @@
 ### Task 3: Route the app's events through notify()
 
 **Files:**
+
 - Create: `apps/web/src/lib/notifications/events.ts`
 - Modify: `apps/web/src/lib/invites.ts` (`onInviteReceived`, `onInviteCancelled`, `suggestInvites`)
 - Modify: `apps/web/src/lib/admin.ts` (`requestToast`, `onJoinRequestResolved`, `setJoinRequests`)
@@ -187,10 +216,12 @@
 - Modify: `apps/web/src/components/shell/RoomShell.tsx` (report `!chatCollapsed`; false on unmount), `apps/web/src/components/shell/MobileShell.tsx` (report `view === 'chat'`; false on unmount)
 
 **Interfaces:**
+
 - Consumes: `notify`, `dismissNotification`, `pageActive` (Task 2); `chatNotice`, `SETTLING_MS` (Task 1); `messageExcerpt` from `@codehop/shared`; `shell.focusChat`, `shell.showView`.
 - Produces (events.ts):
+
   ```ts
-  export function noteRoomJoined(): void              // stores Date.now() for the settling window
+  export function noteRoomJoined(): void // stores Date.now() for the settling window
   export function onChatNotice(message: ChatMessage, isNew: boolean): void
   export function notifyRoomGone(message: string): void // kind 'room-ended', inApp:false
   ```
@@ -223,6 +254,7 @@
 ### Task 4: Bell, list, settings and palette
 
 **Files:**
+
 - Create: `apps/web/src/components/notifications/NotificationBell.tsx`
 - Create: `apps/web/src/components/notifications/BrowserNotificationsSwitch.tsx`
 - Modify: `apps/web/src/components/shell/StatusBar.tsx` (render `<NotificationBell />` before `<ThemeToggleItem />`)
@@ -233,10 +265,12 @@
 - Test: `e2e/notifications.spec.ts`
 
 **Interfaces:**
+
 - Consumes: Task 1 store and setters; Task 2 `browserPermission`, `requestBrowserPermission`.
 - Produces: `NotificationBell` (no props; `null` in solo, via `useWorkspace`), `BrowserNotificationsSwitch` (no props).
 
 Details:
+
 - **Bell:** a `StatusItem` with `data-testid="notification-bell"` and `aria-label="Notifications"`. Icon `bell-slash` when do-not-disturb is on, `bell-dot` when there are unread entries, `bell` otherwise. Shows the unread count next to the icon when above 0.
 - **Popover:** `Popover` from `radix-ui`, `side="top"`, `align="end"`, controlled by `useUi.notificationsOpen`. Opening it calls `markNotificationsRead()`.
 - **Popover contents:**
@@ -265,6 +299,7 @@ Details:
 ### Task 5: Markdown preview renderer
 
 **Files:**
+
 - Create: `apps/web/src/components/markdown/safeComponents.tsx` (move the `components` object and its helpers `textOf`/`languageOf` out of `components/chat/Markdown.tsx`; export `safeComponents: Components`)
 - Modify: `apps/web/src/components/chat/Markdown.tsx` (import `safeComponents`; behaviour unchanged)
 - Create: `apps/web/src/lib/markdown/sourceLines.ts`
@@ -274,6 +309,7 @@ Details:
 - Modify: `apps/web/src/index.css` (`.md-preview` document typography: headings with bottom border for h1/h2, tables with borders, blockquote bar, lists, task-list checkboxes, hr; light and dark via the existing theme vars)
 
 **Interfaces:**
+
 - Produces:
   ```ts
   // sourceLines.ts
@@ -303,6 +339,7 @@ Details:
 ### Task 6: Preview in the editor
 
 **Files:**
+
 - Create: `apps/web/src/store/markdownPreview.ts`
 - Create: `apps/web/src/components/editor/PreviewPane.tsx`
 - Modify: `apps/web/src/components/editor/EditorArea.tsx` (`EditorPane`: when `tab.language === 'markdown'` and the preview is open, a desktop horizontal `Group` from react-resizable-panels with editor | preview; on touch, the preview replaces the editor)
@@ -315,6 +352,7 @@ Details:
 - Test: `e2e/markdown-preview.spec.ts`
 
 **Interfaces:**
+
 - Consumes: Task 5 `MarkdownPreview`, `blockIndexForLine`; `useTabDoc(tabId)` → `{ tabDoc }` with `tabDoc.text: Y.Text`.
 - Produces:
   ```ts
