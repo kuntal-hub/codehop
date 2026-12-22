@@ -28,6 +28,8 @@ import {
   resetChatState,
   watchClearedChat,
 } from './chat/chatActions'
+import { onReceipt } from './chat/receipts'
+import { forgetChatModeExit } from './chatMode'
 import { HEALTH_URL } from './config'
 import { canExportNow, collectExport } from './export/exportRoom'
 import { control } from './connection'
@@ -198,6 +200,7 @@ function exitRoom(error: RoomError | null, opts: { keepSession?: boolean } = {})
   abortTransfers()
   releaseAllFiles()
   useRoom.setState({ ...EMPTY_ROOM, error })
+  forgetChatModeExit()
   resetChatState()
   resetTabs()
   resetSentInvites()
@@ -439,6 +442,9 @@ function handleMessage(msg: ServerMessage): void {
       return
     case 'chat:typing':
       onTyping(msg.memberId)
+      return
+    case 'chat:receipt':
+      onReceipt(msg.receipt)
       return
     case 'chat:file-status':
       useChat.setState((s) => ({ messages: applyFileStatus(s.messages, msg.id, msg.available) }))

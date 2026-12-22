@@ -2,9 +2,11 @@ import {
   FILE_LIMITS,
   LIMITS,
   sanitizeFileName,
+  type ChatFile,
   type ChatMessage,
   type ClientMessageOf,
   type RoomView,
+  type VoiceInfo,
 } from '@codehop/shared'
 import { toast } from 'sonner'
 import { monotonicFactory } from 'ulid'
@@ -19,6 +21,7 @@ import {
   mergeRestored,
   type ChatEntry,
 } from '@/store/chatModel'
+import { mergeReceipts } from '@/store/receiptsModel'
 import { useRoom } from '@/store/room'
 import { copyWithToast } from '../clipboard'
 import { control } from '../connection'
@@ -27,7 +30,9 @@ import { canShareFiles } from '../files/secure'
 import { holdFile, releaseFile } from '../files/transfers'
 import { onChatNotice } from '../notifications/events'
 import { autoCopyMessage } from './autoCopy'
+import { autoDownload } from './autoDownload'
 import { loadClearedAt, onClearedElsewhere, saveClearedAt } from './clearedChat'
+import { noteDelivered, receiptsJoined, resetReceipts } from './receipts'
 
 const nextId = monotonicFactory()
 const TYPING_SEND_INTERVAL_MS = 2000
@@ -80,7 +85,7 @@ export const FILES_OFFLINE_MESSAGE = 'You’re offline — files can’t be shar
 export const FILES_INSECURE_MESSAGE = 'Sharing files needs a secure (https) page.'
 
 /** Whether files can be shared now; if not, says why in a toast. */
-function canShareNow(): boolean {
+export function canShareNow(): boolean {
   if (!canShareFiles()) {
     toast.error(FILES_INSECURE_MESSAGE)
     return false
@@ -114,9 +119,9 @@ export function pickAndShareFiles(): void {
  * Shares files in chat: each shows as a card ("Preparing…") while its fingerprint is computed,
  * then is sent. This page keeps the file in memory and serves downloads of it. Refuses (with a
  * toast) when offline or on an insecure page, empty files, files over the limit, and any beyond
- * the first 5. A reply being written is sent with the files.
+ * the first 5. A reply being written is sent with the files. `voice` makes it a voice message.
  */
-export async function shareFiles(files: File[]): Promise<void> {
+export async function shareFiles(files: File[], voice?: VoiceInfo): Promise<void> {
   if (files.length === 0 || !canShareNow()) return
   const { info, members } = useRoom.getState()
   if (!info) return
@@ -140,6 +145,13 @@ export async function shareFiles(files: File[]): Promise<void> {
     }
     const id = nextId()
     accepted.push({ id, file })
+    const card: ChatFile = {
+      name,
+      size: file.size,
+      type: file.type.slice(0, 100),
+      sha256: '',
+      ...(voice ? { voice } : {}),
+    }
     entries.push({
       id,
       authorId: info.you,
@@ -149,10 +161,10 @@ export async function shareFiles(files: File[]): Promise<void> {
       version: 1,
       pending: true,
       preparing: true,
-      file: { name, size: file.size, type: file.type.slice(0, 100), sha256: '' },
+      file: card,
       ...(replyingTo !== null ? { replyTo: replyingTo } : {}),
     })
-    holdFile(id, file)
+    holdFile(id, file, card)
   }
   if (entries.length === 0) return
   useChat.setState((s) => ({ messages: [...s.messages, ...entries], replyingTo: null }))
@@ -297,14 +309,22 @@ export function signalTyping(): void {
  * server had lost, keep the union instead: our copy is what is being restored.
  */
 export function onRoomJoined(state: RoomView, restoring = false): void {
-  const local = chatRoomCode === state.code ? useChat.getState() : { messages: [], queued: [] }
+  const sameRoom = chatRoomCode === state.code
+  const local = sameRoom ? useChat.getState() : { messages: [], queued: [], receipts: {} }
   chatRoomCode = state.code
   const messages = (restoring ? mergeRestored : mergeJoined)(
     state.messages,
     state.tombstones,
     local.messages,
   )
-  useChat.setState({ messages, clearedAt: loadClearedAt(state.code), queued: [], typing: {} })
+  useChat.setState({
+    messages,
+    clearedAt: loadClearedAt(state.code),
+    queued: [],
+    typing: {},
+    receipts: mergeReceipts(local.receipts, state.receipts ?? []),
+  })
+  receiptsJoined(state, sameRoom)
 
   for (const m of messages) {
     // A file still being fingerprinted is sent when it is ready.
@@ -328,7 +348,11 @@ export function onChatMessage(message: ChatMessage): void {
   })
   const you = useRoom.getState().info?.you
   const copyable = message.system !== true && message.file === undefined
-  if (isNew && message.authorId !== you && copyable) void autoCopyMessage(message)
+  if (isNew && message.authorId !== you) {
+    if (copyable) void autoCopyMessage(message)
+    autoDownload(message)
+    noteDelivered()
+  }
   onChatNotice(message, isNew)
 }
 
@@ -348,11 +372,13 @@ export function onTyping(memberId: string): void {
 
 export function resetChatState(): void {
   chatRoomCode = null
+  resetReceipts()
   useChat.setState({
     messages: [],
     clearedAt: null,
     queued: [],
     typing: {},
+    receipts: {},
     replyingTo: null,
     draft: '',
     editing: null,

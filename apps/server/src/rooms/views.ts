@@ -141,6 +141,11 @@ export function toRoomView(room: Room, viewer: Member): RoomView {
     you: viewer.memberId,
     messages: room.messages.map(toChatView),
     tombstones: [...room.tombstones],
+    receipts: [...room.receipts].map(([memberId, r]) => ({
+      memberId,
+      delivered: r.delivered,
+      read: r.read,
+    })),
     tabs: [...room.tabs.values()].map(toTabView),
   }
   return isHost(room, viewer)

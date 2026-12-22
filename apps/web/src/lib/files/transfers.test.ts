@@ -1,6 +1,7 @@
 import type { ChatMessage, ClientMessage, ClientMessageOf, FileSignal } from '@codehop/shared'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useChat } from '@/store/chat'
+import { DEFAULT_CHAT_FILE_PREFS, useChatFilePrefs } from '@/store/chatFilePrefs'
 import { useFileTransfers } from '@/store/fileTransfers'
 import { encodeHeader } from './chunks'
 import {
@@ -20,6 +21,7 @@ import {
   fileUnavailable,
   heldFileIds,
   holdFile,
+  loadMedia,
   onFileCancel,
   onFileDone,
   onFileRequest,
@@ -190,6 +192,115 @@ afterEach(() => {
   useChat.setState({ messages: [] })
   vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+
+describe('pictures shown in the chat', () => {
+  const shown = (id: string) => useFileTransfers.getState().media[id]
+
+  async function addPictures(...ids: string[]): Promise<void> {
+    const messages = await Promise.all(ids.map((id) => fileMessage(id)))
+    useChat.setState({
+      messages: messages.map((m) => ({
+        ...m,
+        file: { ...m.file!, name: `${m.id}.png`, type: 'image/png' },
+      })),
+    })
+  }
+
+  async function arrive(id: string): Promise<void> {
+    const direct = openDirect(transferOf(id))
+    direct.events.onMessage(await headerFor(id))
+    for (const c of chunksOf(BYTES)) direct.events.onMessage(c)
+  }
+
+  afterEach(() => {
+    useChatFilePrefs.setState(DEFAULT_CHAT_FILE_PREFS)
+  })
+
+  it('loads one without saving it; Download then saves it without another transfer', async () => {
+    await addPictures('m1')
+    loadMedia('m1', true)
+    await arrive('m1')
+    await vi.waitFor(() => expect(shown('m1')).toMatch(/^blob:/))
+    expect(download('m1')).toBeUndefined()
+    expect(saved).toEqual([])
+
+    startDownload('m1')
+    await vi.waitFor(() => expect(saved).toHaveLength(1))
+    expect(saved[0]).toEqual({ bytes: BYTES, name: 'm1.png' })
+    expect(download('m1')?.status).toBe('done')
+    expect(sentOf('file:request')).toHaveLength(1)
+  })
+
+  it('Download while it is loading saves it too', async () => {
+    await addPictures('m1')
+    loadMedia('m1', true)
+    startDownload('m1')
+    await arrive('m1')
+    await vi.waitFor(() => expect(saved).toHaveLength(1))
+    expect(shown('m1')).toBeDefined()
+    expect(sentOf('file:request')).toHaveLength(1)
+  })
+
+  it('what the user downloads goes ahead of what is only shown', async () => {
+    await addPictures('m1', 'm2', 'm3', 'm4', 'm5')
+    for (const id of ['m1', 'm2', 'm3', 'm4']) loadMedia(id, true)
+    startDownload('m5')
+    onFileCancel({ type: 'file:cancel', transferId: transferOf('m1'), reason: 'failed' })
+    expect(sentOf('file:request').map((m) => m.messageId)).toEqual(['m1', 'm2', 'm3', 'm5'])
+  })
+
+  it('only files that can be shown are loaded', async () => {
+    await addCards('m1')
+    loadMedia('m1')
+    expect(sentOf('file:request')).toEqual([])
+  })
+
+  it('stopped by the user, it loads again only when they ask', async () => {
+    await addPictures('m1')
+    loadMedia('m1', true)
+    cancelDownload('m1')
+    loadMedia('m1', true)
+    expect(sentOf('file:request')).toHaveLength(1)
+    loadMedia('m1')
+    expect(sentOf('file:request')).toHaveLength(2)
+  })
+
+  it('a dropped connection leaves it ready to load again, not failed', async () => {
+    await addPictures('m1', 'm2')
+    loadMedia('m1', true)
+    startDownload('m2')
+    abortTransfers()
+    expect(download('m1')).toBeUndefined()
+    expect(download('m2')?.status).toBe('failed')
+    loadMedia('m1', true)
+    expect(download('m1')?.status).toBe('waiting')
+  })
+
+  it('your own shows at once, and is gone when you stop sharing it', () => {
+    holdFile('m1', new File([BYTES], 'mine.png', { type: 'image/png' }))
+    holdFile('m2', new File([BYTES], 'mine.svg', { type: 'image/svg+xml' }))
+    expect(shown('m1')).toMatch(/^blob:/)
+    expect(shown('m2')).toBeUndefined()
+    // A recording is only played in the chat because its message says it is a voice message.
+    const recording = new File([BYTES], 'v.webm', { type: 'audio/webm' })
+    holdFile('m3', recording)
+    expect(shown('m3')).toBeUndefined()
+    const voice = { durationMs: 1000, peaks: '' }
+    holdFile('m4', recording, { name: 'v.webm', type: 'audio/webm', voice })
+    expect(shown('m4')).toMatch(/^blob:/)
+    releaseFile('m1')
+    expect(shown('m1')).toBeUndefined()
+  })
+
+  it('with pictures turned off, a download is only saved', async () => {
+    useChatFilePrefs.setState({ showMedia: false })
+    await addPictures('m1')
+    startDownload('m1')
+    await arrive('m1')
+    await vi.waitFor(() => expect(saved).toHaveLength(1))
+    expect(shown('m1')).toBeUndefined()
+  })
 })
 
 describe('downloading', () => {

@@ -531,6 +531,7 @@ export class RoomManager {
       messages: [],
       messageIndex: new Map(),
       tombstones: new Set(),
+      receipts: new Map(),
       tabs: new Map(),
       joinRequests: new Map(),
       idleTimer: undefined,

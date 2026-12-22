@@ -1,5 +1,6 @@
 import {
   LIMITS,
+  MAX_KNOWN_MEMBERS,
   MAX_TOMBSTONES,
   utf8ByteLength,
   type ChatFile,
@@ -39,7 +40,7 @@ const ok: Result = { ok: true }
 
 /** What a file message's metadata costs in memory (the bytes themselves never reach the server). */
 const fileBytes = (f: ChatFile): number =>
-  utf8ByteLength(f.name) + utf8ByteLength(f.type) + f.sha256.length
+  utf8ByteLength(f.name) + utf8ByteLength(f.type) + f.sha256.length + (f.voice?.peaks.length ?? 0)
 
 const sizeOf = (m: StoredMessage): number =>
   m.deleted ? 0 : utf8ByteLength(m.text) + (m.file ? fileBytes(m.file) : 0)
@@ -267,6 +268,36 @@ export class ChatService {
     const { room, member } = ctx
     this.rooms.broadcast(room, (viewer) =>
       viewer === member ? null : { type: 'chat:typing', memberId: member.memberId },
+    )
+    return ok
+  }
+
+  /**
+   * Records how far a member has got and tells the others. Values only go up (another tab of
+   * theirs may be further), and never past now: nobody has read what isn't written yet.
+   */
+  receipt(conn: Connection, delivered: number, read: number): Result {
+    const ctx = this.rooms.contextOf(conn)
+    if (!ctx) return notInRoom
+    const { room, member } = ctx
+    const { memberId } = member
+    const now = this.now()
+    const before = room.receipts.get(memberId) ?? { delivered: 0, read: 0 }
+    const nextRead = Math.max(before.read, Math.min(read, now))
+    const next = {
+      read: nextRead,
+      delivered: Math.max(before.delivered, Math.min(delivered, now), nextRead),
+    }
+    if (next.read === before.read && next.delivered === before.delivered) return ok
+    // Set again so the map's order is "last heard from", and the oldest are dropped first.
+    room.receipts.delete(memberId)
+    room.receipts.set(memberId, next)
+    for (const id of room.receipts.keys()) {
+      if (room.receipts.size <= MAX_KNOWN_MEMBERS) break
+      room.receipts.delete(id)
+    }
+    this.rooms.broadcast(room, (viewer) =>
+      viewer === member ? null : { type: 'chat:receipt', receipt: { memberId, ...next } },
     )
     return ok
   }

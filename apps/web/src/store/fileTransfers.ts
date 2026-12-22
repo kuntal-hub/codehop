@@ -19,9 +19,12 @@ interface FileTransfersState {
   downloads: Record<string, DownloadState>
   /** By file message id: how many downloads of it this page is serving now. */
   uploads: Record<string, number>
+  /** By file message id: a URL of the picture, video or sound this page has, to show it. */
+  media: Record<string, string>
 }
 
 export const useFileTransfers = create<FileTransfersState>(() => ({
   downloads: {},
   uploads: {},
+  media: {},
 }))

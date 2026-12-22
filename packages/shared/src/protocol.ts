@@ -100,6 +100,16 @@ export const chatMessageSchema = z.object({
   fileAvailable: z.boolean().optional(),
 })
 
+/**
+ * How far a member has got in the chat, as server times (`createdAt`): they have received every
+ * message up to `delivered`, and have had every one up to `read` on screen.
+ */
+export const receiptSchema = z.object({
+  memberId: memberIdSchema,
+  delivered: z.number().min(0),
+  read: z.number().min(0),
+})
+
 export const tabLanguageSchema = z.enum(TAB_LANGUAGE_IDS)
 
 export const tabTitleSchema = z
@@ -249,6 +259,11 @@ const roomViewBase = {
   messages: z.array(chatMessageSchema).max(LIMITS.maxMessages),
   /** Ids of deleted messages (used to merge restores in phase 5). */
   tombstones: z.array(ulidSchema),
+  /**
+   * Everyone's receipts, including people who have left. Missing from a server that doesn't know
+   * `chat:receipt`: clients must not send it one.
+   */
+  receipts: z.array(receiptSchema).max(MAX_KNOWN_MEMBERS).optional(),
   /** Open tabs, oldest first. */
   tabs: z.array(tabMetaSchema).max(LIMITS.maxTabs),
 }
@@ -382,6 +397,12 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('chat:edit'), id: ulidSchema, text: chatTextSchema }),
   z.object({ type: z.literal('chat:delete'), id: ulidSchema }),
   z.object({ type: z.literal('chat:typing') }),
+  /** How far this member has got (see `receiptSchema`); values only ever go up. */
+  z.object({
+    type: z.literal('chat:receipt'),
+    delivered: z.number().min(0),
+    read: z.number().min(0),
+  }),
   /** Share a file: its metadata only; the sender's connection becomes its holder. */
   z.object({
     type: z.literal('chat:send-file'),
@@ -496,6 +517,8 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('chat:edited'), message: chatMessageSchema }),
   z.object({ type: z.literal('chat:deleted'), id: ulidSchema }),
   z.object({ type: z.literal('chat:typing'), memberId: memberIdSchema }),
+  /** Another member received or read messages. */
+  z.object({ type: z.literal('chat:receipt'), receipt: receiptSchema }),
   /** Whether a file message's holder is connected. */
   z.object({ type: z.literal('chat:file-status'), id: ulidSchema, available: z.boolean() }),
   /** To the holder: someone wants this file. */
@@ -571,6 +594,7 @@ export type HostMemberView = z.infer<typeof hostMemberViewSchema>
 export type RoomView = z.infer<typeof roomViewSchema>
 export type ErrorCode = z.infer<typeof errorCodeSchema>
 export type ChatMessage = z.infer<typeof chatMessageSchema>
+export type Receipt = z.infer<typeof receiptSchema>
 export type ImportedMessage = z.infer<typeof importedMessageSchema>
 export type TabMeta = z.infer<typeof tabMetaSchema>
 export type JoinRequestView = z.infer<typeof joinRequestViewSchema>

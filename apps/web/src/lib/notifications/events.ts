@@ -1,4 +1,4 @@
-import { messageExcerpt, type ChatMessage } from '@codehop/shared'
+import { fileQuoteText, messageExcerpt, type ChatMessage } from '@codehop/shared'
 import { useChat } from '@/store/chat'
 import { useNotifications } from '@/store/notifications'
 import { useRoom } from '@/store/room'
@@ -56,13 +56,15 @@ export function onChatNotice(message: ChatMessage, isNew: boolean): void {
   watchFocus()
   unseen = active ? 0 : unseen + 1
   const name = message.authorName
-  const excerpt = message.file ? message.file.name : messageExcerpt(message.text)
+  const { file } = message
+  const shared = file?.voice ? 'sent a voice message' : `shared ${file?.name ?? 'a file'}`
+  const excerpt = file
+    ? file.voice
+      ? fileQuoteText(file)
+      : file.name
+    : messageExcerpt(message.text)
   let title =
-    kind === 'reply'
-      ? `${name} replied to you`
-      : kind === 'file'
-        ? `${name} shared ${message.file?.name ?? 'a file'}`
-        : name
+    kind === 'reply' ? `${name} replied to you` : kind === 'file' ? `${name} ${shared}` : name
   let body = kind === 'file' ? undefined : excerpt
   // Several messages while away: one browser notification (same key) that counts them.
   if (kind !== 'reply' && unseen > 1) {

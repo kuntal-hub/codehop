@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useChat } from '@/store/chat'
 import { useRoom } from '@/store/room'
+import type { MemberInfo } from '@/store/roomModel'
 
-/** "Ben is typing…", or an empty string. */
-export function useTypingText(): string {
+/** Everyone else who is writing a message now. */
+export function useTypingMembers(): MemberInfo[] {
   const typing = useChat((s) => s.typing)
   const members = useRoom((s) => s.members)
   const [now, setNow] = useState(() => Date.now())
@@ -19,11 +20,14 @@ export function useTypingText(): string {
     }
   }, [hasAny])
 
-  const names = Object.entries(typing)
+  return Object.entries(typing)
     .filter(([, until]) => until > now)
-    .map(([id]) => members.find((m) => m.memberId === id)?.name)
-    .filter((n): n is string => n !== undefined)
+    .flatMap(([id]) => members.find((m) => m.memberId === id) ?? [])
+}
 
+/** "Ben is typing…", or an empty string. */
+export function useTypingText(): string {
+  const names = useTypingMembers().map((m) => m.name)
   return names.length === 0
     ? ''
     : names.length === 1

@@ -6,6 +6,7 @@ import { startsGroup } from '@/store/chatModel'
 import { useRoom } from '@/store/room'
 import { dayLabel, startsDay } from './format'
 import { MessageItem } from './MessageItem'
+import { useReadReceipts } from './useReadReceipts'
 import { useStickToBottom } from './useStickToBottom'
 
 function DayDivider({ ts }: { ts: number }) {
@@ -48,7 +49,8 @@ export function MessageList() {
   const you = useRoom((s) => s.info?.you)
   const isHost = useRoom((s) => s.info?.viewerRole === 'host')
   const byId = useMemo(() => new Map(all.map((m) => [m.id, m])), [all])
-  const { scroller, unseen, onScroll, toBottom } = useStickToBottom(messages, you)
+  const { scroller, pinned, unseen, onScroll, toBottom } = useStickToBottom(messages, you)
+  useReadReceipts(messages, pinned)
 
   if (messages.length === 0) return <EmptyState />
 

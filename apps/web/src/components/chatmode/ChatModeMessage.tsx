@@ -2,31 +2,23 @@ import { colorForMember } from '@codehop/shared'
 import { memo } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { Avatar } from '@/components/chat/Avatar'
-import { FileCard } from '@/components/chat/FileCard'
+import { FileMessage } from '@/components/chat/FileMessage'
 import { formatTime } from '@/components/chat/format'
 import { Markdown } from '@/components/chat/Markdown'
+import { MessageStatus } from '@/components/chat/MessageStatus'
 import { ReplyQuote } from '@/components/chat/ReplyQuote'
 import { startReply } from '@/lib/chat/chatActions'
 import { cn } from '@/lib/utils'
 import type { ChatEntry } from '@/store/chatModel'
 import { useMessageGestures } from './useMessageGestures'
 
-/** Time, "edited", and for your own messages whether the room has it yet. */
+/** Time, "edited", and for your own messages whether they were sent, delivered and read. */
 function Meta({ message, isOwn }: { message: ChatEntry; isOwn: boolean }) {
   return (
     <span className="text-muted mb-[-2px] ml-auto flex shrink-0 items-center gap-1 text-[11px] leading-4 select-none">
       {message.editedAt !== undefined && <span data-testid="chat-edited">edited</span>}
       {formatTime(message.createdAt)}
-      {isOwn &&
-        (message.pending ? (
-          <span role="img" aria-label="Waiting to send" data-testid="chat-pending" className="flex">
-            <Codicon name="watch" className="text-[12px]!" />
-          </span>
-        ) : (
-          <span role="img" aria-label="Sent" className="flex">
-            <Codicon name="check" className="text-[12px]!" />
-          </span>
-        ))}
+      {isOwn && <MessageStatus message={message} />}
     </span>
   )
 }
@@ -126,7 +118,7 @@ export const ChatModeMessage = memo(function ChatModeMessage({
               {/* A short message shares its line with the time; a longer one pushes it below. */}
               <div className="flex min-w-0 flex-wrap items-end gap-x-2.5">
                 {message.file ? (
-                  <FileCard message={message} isOwn={isOwn} />
+                  <FileMessage message={message} isOwn={isOwn} />
                 ) : (
                   <div className="max-w-full min-w-0" data-testid="chat-text">
                     <Markdown text={message.text} />

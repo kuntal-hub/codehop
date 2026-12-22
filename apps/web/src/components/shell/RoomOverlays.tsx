@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { MediaViewer } from '@/components/chat/MediaViewer'
 import { ShareDialog } from '@/components/share/ShareDialog'
 import { SoloShareDialog } from '@/components/share/SoloShareDialog'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -133,6 +134,7 @@ export function RoomOverlays() {
       setShareOpen(false)
       setPaletteOpen(false)
       setLeaveConfirmOpen(false)
+      useUi.setState({ viewing: null })
     },
     [],
   )
@@ -147,6 +149,7 @@ export function RoomOverlays() {
         )
       )}
       <LeaveRoomDialog />
+      <MediaViewer />
       {paletteLoaded && (
         <Suspense fallback={null}>
           <CommandPalette />

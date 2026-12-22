@@ -50,6 +50,8 @@
   --vsc-badge-bg: #c4c4c4;
   --vsc-badge-fg: #333333;
   --vsc-scrollbar: rgb(100 100 100 / 0.4);
+  /* The ticks of a message that has been read. */
+  --vsc-read: #0078d4;
 }
 
 .dark {
@@ -94,6 +96,7 @@
   --vsc-badge-bg: #4d4d4d;
   --vsc-badge-fg: #ffffff;
   --vsc-scrollbar: rgb(121 121 121 / 0.4);
+  --vsc-read: #4fc3ff;
 }
 
 @theme inline {
@@ -137,6 +140,7 @@
   --color-widget-border: var(--vsc-widget-border);
   --color-badge: var(--vsc-badge-bg);
   --color-badge-fg: var(--vsc-badge-fg);
+  --color-read: var(--vsc-read);
 
   --font-sans:
     -apple-system, BlinkMacSystemFont, 'Segoe WPC', 'Segoe UI', system-ui, Ubuntu, 'Droid Sans',
@@ -275,6 +279,18 @@
       -webkit-user-select: none;
     }
   }
+  .cm-typing {
+    animation: cm-typing 0.18s ease-out;
+  }
+  .cm-typing .typing-dot {
+    @apply size-[7px];
+  }
+  @keyframes cm-typing {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
   .cm-sheet {
     animation: cm-sheet 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
@@ -284,7 +300,8 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .cm-sheet {
+    .cm-sheet,
+    .cm-typing {
       animation: none;
     }
   }
@@ -295,6 +312,11 @@
     border-color: var(--vsc-widget-border);
     border-bottom-width: 2px;
     background: color-mix(in srgb, var(--vsc-fg) 6%, transparent);
+  }
+
+  /* In colour everywhere: some text fonts have plain versions of a few emoji. */
+  .emoji {
+    font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
   }
 
   /* Typing dots. */

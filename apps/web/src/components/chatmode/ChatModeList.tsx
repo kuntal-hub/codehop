@@ -1,12 +1,14 @@
 import { useMemo } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { dayLabel, startsDay } from '@/components/chat/format'
+import { useReadReceipts } from '@/components/chat/useReadReceipts'
 import { useStickToBottom } from '@/components/chat/useStickToBottom'
 import { useChat, useVisibleMessages } from '@/store/chat'
 import { startsGroup, type ChatEntry } from '@/store/chatModel'
 import { useRoom } from '@/store/room'
 import { setShareOpen } from '@/store/ui'
 import { ChatModeMessage } from './ChatModeMessage'
+import { TypingBubble } from './TypingBubble'
 
 function EmptyState() {
   const alone = useRoom((s) => s.members.length <= 1)
@@ -44,6 +46,7 @@ export function ChatModeList({ onMenu }: { onMenu: (messageId: string) => void }
   const you = useRoom((s) => s.info?.you)
   const byId = useMemo(() => new Map(all.map((m) => [m.id, m])), [all])
   const { scroller, pinned, unseen, onScroll, toBottom } = useStickToBottom(messages, you)
+  useReadReceipts(messages, pinned)
 
   const days = useMemo(() => {
     const out: ChatEntry[][] = []
@@ -54,7 +57,16 @@ export function ChatModeList({ onMenu }: { onMenu: (messageId: string) => void }
     return out
   }, [messages])
 
-  if (messages.length === 0) return <EmptyState />
+  if (messages.length === 0) {
+    return (
+      <>
+        <EmptyState />
+        <div className="shrink-0 pb-2">
+          <TypingBubble />
+        </div>
+      </>
+    )
+  }
 
   return (
     <div className="relative min-h-0 flex-1">
@@ -94,6 +106,7 @@ export function ChatModeList({ onMenu }: { onMenu: (messageId: string) => void }
               </ul>
             </section>
           ))}
+          <TypingBubble />
         </div>
       </div>
       {!pinned && (

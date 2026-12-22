@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { session } from '@/lib/storage'
 
 export type SideView = 'explorer' | 'people' | 'settings'
 export type MobileView = 'code' | 'chat' | 'people' | 'more' | 'terminal'
@@ -18,6 +19,10 @@ interface UiState {
   navigateTo: string | null
   /** Chat mode is on screen. */
   chatModeShown: boolean
+  /** The room chat mode was exited in: it stays out of it for this visit (see lib/chatMode.ts). */
+  chatModeExited: string | null
+  /** The chat picture shown large, by its message id. */
+  viewing: string | null
   /** The view the phone layout opens with next (after leaving chat mode); null for Code. */
   startView: MobileView | null
 }
@@ -32,6 +37,8 @@ export const useUi = create<UiState>(() => ({
   notificationsOpen: false,
   navigateTo: null,
   chatModeShown: false,
+  chatModeExited: session.get('chatModeExited'),
+  viewing: null,
   startView: null,
 }))
 

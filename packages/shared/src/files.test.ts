@@ -5,6 +5,7 @@ import {
   fileQuoteText,
   fileSignalSchema,
   formatBytes,
+  formatDuration,
   sanitizeFileName,
 } from './files'
 
@@ -14,6 +15,36 @@ const file = {
   type: 'application/pdf',
   sha256: 'a'.repeat(64),
 }
+
+describe('voice messages', () => {
+  const voice = { ...file, voice: { durationMs: 72_400, peaks: '09af' } }
+
+  it('say how long they are instead of their file name', () => {
+    expect(fileMessageText(voice)).toBe('\u{1F3A4} Voice message (1:12)')
+    expect(fileQuoteText(voice)).toBe('\u{1F3A4} Voice message (1:12)')
+  })
+
+  it('are checked: length, and a waveform of hex digits', () => {
+    expect(chatFileSchema.parse(voice)).toEqual(voice)
+    const bad = [
+      { durationMs: -1, peaks: '' },
+      { durationMs: 11 * 60_000, peaks: '' },
+      { durationMs: 1, peaks: 'xyz' },
+      { durationMs: 1, peaks: 'a'.repeat(41) },
+    ]
+    for (const v of bad) expect(chatFileSchema.safeParse({ ...file, voice: v }).success).toBe(false)
+  })
+})
+
+it('formatDuration', () => {
+  expect([0, 499, 7000, 59_600, 600_000].map(formatDuration)).toEqual([
+    '0:00',
+    '0:00',
+    '0:07',
+    '1:00',
+    '10:00',
+  ])
+})
 
 describe('sanitizeFileName', () => {
   it('strips folders and control characters', () => {

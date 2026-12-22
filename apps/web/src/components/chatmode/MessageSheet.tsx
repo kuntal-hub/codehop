@@ -1,5 +1,6 @@
 import { fileQuoteText, messageExcerpt } from '@codehop/shared'
 import { use, useState } from 'react'
+import { MessageStatusLine } from '@/components/chat/MessageStatus'
 import { deleteChat, startReply } from '@/lib/chat/chatActions'
 import { copyWithToast } from '@/lib/clipboard'
 import { useChat } from '@/store/chat'
@@ -47,6 +48,7 @@ function Actions({ message }: { message: ChatEntry }) {
   }
   return (
     <>
+      {isOwn && <MessageStatusLine message={message} />}
       {message.pending !== true && (
         <SheetRow
           icon="reply"
@@ -90,7 +92,7 @@ function Actions({ message }: { message: ChatEntry }) {
             setConfirming(true)
           }}
         >
-          {isFile ? 'Stop sharing…' : 'Delete…'}
+          {isFile && message.file?.voice === undefined ? 'Stop sharing…' : 'Delete…'}
         </SheetRow>
       )}
     </>

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels'
 import { getActiveEditor } from '@/lib/editor/activeEditor'
+import { useChatModeOn } from '@/lib/chatMode'
 import { layoutStorage } from '@/lib/storage'
 import { requestTerminalFocus } from '@/store/terminal'
 import { ActivityBar, type SideView } from './ActivityBar'
@@ -12,7 +13,6 @@ import { MobileShell } from './MobileShell'
 import { RoomOverlays } from './RoomOverlays'
 import { ChatModeShell } from '@/components/chatmode/ChatModeShell'
 import { MOBILE_QUERY, useMediaQuery } from '@/lib/useMediaQuery'
-import { usePrefs } from '@/store/prefs'
 import { focusChatInput, registerShell, setChatShown, setTerminalShown, shell } from '@/store/ui'
 import { isSolo, useWorkspace } from '@/store/workspace'
 
@@ -37,7 +37,7 @@ const TERMINAL_MAX = '85%'
 
 export function RoomShell() {
   const mobile = useMediaQuery(MOBILE_QUERY)
-  const chatMode = usePrefs((s) => s.chatMode)
+  const chatMode = useChatModeOn()
   // Solo has no chat.
   const solo = useWorkspace((s) => s.mode === 'solo')
   return (

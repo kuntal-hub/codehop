@@ -1,6 +1,7 @@
 import { LIMITS, chatTextSchema, colorForMember } from '@codehop/shared'
 import { memo, useRef, useState, type CSSProperties } from 'react'
 import { Codicon } from '@/components/Codicon'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Tooltip } from '@/components/ui/tooltip'
 import { deleteChat, editChat, startReply } from '@/lib/chat/chatActions'
 import { copyWithToast } from '@/lib/clipboard'
@@ -9,21 +10,20 @@ import { cn } from '@/lib/utils'
 import type { ChatEntry } from '@/store/chatModel'
 import { useTabs } from '@/store/tabs'
 import { Avatar } from './Avatar'
-import { FileCard } from './FileCard'
+import { FileMessage } from './FileMessage'
 import { formatFull, formatTime } from './format'
 import { Markdown } from './Markdown'
+import { MessageStatus } from './MessageStatus'
 import { ReplyQuote } from './ReplyQuote'
 
 function ActionButton({
   icon,
   label,
   onClick,
-  danger = false,
 }: {
   icon: string
   label: string
   onClick: () => void
-  danger?: boolean
 }) {
   return (
     <Tooltip content={label} side="top">
@@ -31,10 +31,7 @@ function ActionButton({
         type="button"
         aria-label={label}
         onClick={onClick}
-        className={cn(
-          'hover:bg-list-hover flex size-6 items-center justify-center rounded-[3px] [@media(pointer:coarse)]:size-9',
-          danger ? 'text-error' : 'text-muted hover:text-fg',
-        )}
+        className="hover:bg-list-hover text-muted hover:text-fg flex size-6 items-center justify-center rounded-[3px] [@media(pointer:coarse)]:size-9"
       >
         <Codicon name={icon} />
       </button>
@@ -136,21 +133,12 @@ export const MessageItem = memo(function MessageItem({
   }
 
   const isFile = message.file !== undefined
+  // A voice message is a file too, but nobody thinks of it as sharing one.
+  const isShared = isFile && message.file?.voice === undefined
   // A shared file is never edited, and has no text to copy or open as a tab.
   const canEdit = isOwn && !message.deleted && !message.pending && !isFile
   const canDelete = (isOwn || canModerate) && !message.deleted
   const accent = isOwn ? 'var(--vsc-button-bg)' : colorForMember(message.authorId).color
-
-  function onDelete() {
-    if (!confirmDelete) {
-      setConfirmDelete(true)
-      setTimeout(() => {
-        setConfirmDelete(false)
-      }, 3000)
-      return
-    }
-    deleteChat(message.id)
-  }
 
   const header = showHeader && (
     <div
@@ -209,7 +197,7 @@ export const MessageItem = memo(function MessageItem({
         <>
           {message.replyTo !== undefined && <ReplyQuote target={replyTarget} you={you} />}
           {isFile ? (
-            <FileCard message={message} isOwn={isOwn} />
+            <FileMessage message={message} isOwn={isOwn} />
           ) : (
             <div data-testid="chat-text">
               <Markdown text={message.text} />
@@ -287,10 +275,27 @@ export const MessageItem = memo(function MessageItem({
       )}
       {canDelete && (
         <ActionButton
-          icon={confirmDelete ? 'check' : 'trash'}
-          label={confirmDelete ? 'Click again to delete' : 'Delete'}
-          danger={confirmDelete}
-          onClick={onDelete}
+          icon="trash"
+          label="Delete"
+          onClick={() => {
+            setConfirmDelete(true)
+          }}
+        />
+      )}
+      {confirmDelete && (
+        <ConfirmDialog
+          open
+          onOpenChange={setConfirmDelete}
+          title={isShared ? 'Stop sharing this file?' : 'Delete this message?'}
+          description={
+            isShared
+              ? 'It disappears from the chat for everyone, and can’t be downloaded any more.'
+              : 'It is deleted for everyone in the room. This can’t be undone.'
+          }
+          confirmLabel={isShared ? 'Stop sharing' : 'Delete'}
+          onConfirm={() => {
+            deleteChat(message.id)
+          }}
         />
       )}
     </div>
@@ -308,7 +313,12 @@ export const MessageItem = memo(function MessageItem({
       {isOwn ? (
         <div className="relative flex min-w-0 flex-1 flex-col items-end pl-[12%]">
           {header}
-          {bubble}
+          <div className="flex w-full min-w-0 items-end justify-end gap-1">
+            {!message.deleted && !message.pending && !editing && (
+              <MessageStatus message={message} className="mb-1" />
+            )}
+            {bubble}
+          </div>
           {actions}
         </div>
       ) : (

@@ -28,7 +28,7 @@ test('send, edit and delete round-trip between two people', async ({ browser }) 
   // Ana deletes (two clicks to confirm).
   await anaMsg.hover()
   await anaMsg.getByRole('button', { name: 'Delete' }).click()
-  await anaMsg.getByRole('button', { name: 'Click again to delete' }).click()
+  await ana.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
   await expect(benMsg.getByTestId('chat-deleted')).toHaveText('Message deleted')
   await expect(anaMsg.getByTestId('chat-deleted')).toBeVisible()
 })
@@ -67,7 +67,7 @@ test('reply to a message: quote, jump to the original, cancel with Esc', async (
   const anaOriginal = ana.getByTestId('chat-message').first()
   await anaOriginal.hover()
   await anaOriginal.getByRole('button', { name: 'Delete' }).click()
-  await anaOriginal.getByRole('button', { name: 'Click again to delete' }).click()
+  await ana.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
   await expect(ben.getByTestId('chat-reply-quote').last()).toContainText('Message deleted')
 })
 

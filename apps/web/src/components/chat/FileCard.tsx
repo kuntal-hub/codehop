@@ -67,7 +67,7 @@ function RelayNote() {
 }
 
 /** A download in progress: what it is waiting for, or a progress bar, and Cancel. */
-function ActiveDownload({
+export function ActiveDownload({
   messageId,
   name,
   download,

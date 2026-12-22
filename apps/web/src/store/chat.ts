@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
 import { visibleMessages, type ChatEntry, type QueuedOp } from './chatModel'
+import type { Receipts } from './receiptsModel'
 
 interface ChatState {
   /**
@@ -14,6 +15,8 @@ interface ChatState {
   queued: QueuedOp[]
   /** memberId → time the "typing…" hint expires. */
   typing: Record<string, number>
+  /** How far everyone has got (the ticks on your messages). */
+  receipts: Receipts
   /** Id of the message the composer is replying to. */
   replyingTo: string | null
   /** The message being written: kept here so switching to or from chat mode doesn't lose it. */
@@ -27,6 +30,7 @@ export const useChat = create<ChatState>(() => ({
   clearedAt: null,
   queued: [],
   typing: {},
+  receipts: {},
   replyingTo: null,
   draft: '',
   editing: null,

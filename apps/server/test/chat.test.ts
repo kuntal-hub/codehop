@@ -61,7 +61,58 @@ async function room() {
   return { code: state.code, ana, ben, cat }
 }
 
+describe('receipts', () => {
+  it('tells the others how far someone has got, and people who join later', async () => {
+    const { code, ana, ben, cat } = await room()
+    const id = msgId()
+    ana.send({ type: 'chat:send', id, text: 'hello' })
+    const { message } = await ben.next('chat:message')
+    const at = message.createdAt
+    const memberId = deriveMemberId(code, ben.clientId)
+
+    ben.send({ type: 'chat:receipt', delivered: at, read: 0 })
+    for (const c of [ana, cat]) {
+      expect((await c.next('chat:receipt')).receipt).toEqual({ memberId, delivered: at, read: 0 })
+    }
+    ben.send({ type: 'chat:receipt', delivered: at, read: at })
+    expect((await ana.next('chat:receipt')).receipt).toEqual({ memberId, delivered: at, read: at })
+    await ben.expectNone('chat:receipt')
+
+    const dan = await client('Dan')
+    const { state } = await dan.joinRoom(code)
+    expect(state.receipts).toEqual([{ memberId, delivered: at, read: at }])
+  })
+
+  it('never goes back, and never past now', async () => {
+    const { ana, ben } = await room()
+    const before = Date.now()
+    ben.send({ type: 'chat:receipt', delivered: 0, read: before * 2 })
+    const { receipt } = await ana.next('chat:receipt')
+    expect(receipt.read).toBeGreaterThanOrEqual(before)
+    expect(receipt.read).toBeLessThanOrEqual(Date.now())
+    // What was read was also delivered.
+    expect(receipt.delivered).toBe(receipt.read)
+    ben.send({ type: 'chat:receipt', delivered: 5, read: 5 })
+    await ana.expectNone('chat:receipt')
+  })
+
+  it('needs a room', async () => {
+    server = await startServer()
+    const ana = await client('Ana')
+    ana.send({ type: 'chat:receipt', delivered: 1, read: 1 })
+    expect((await ana.next('room:error')).requestType).toBe('chat:receipt')
+  })
+})
+
 describe('chat', () => {
+  it('passes on that a file is a voice message', async () => {
+    const { ana, ben } = await room()
+    const voice = { durationMs: 3200, peaks: '0f8' }
+    const file = { name: 'v.m4a', size: 900, type: 'audio/mp4', sha256: 'c'.repeat(64), voice }
+    ben.send({ type: 'chat:send-file', id: msgId(), file })
+    expect((await ana.next('chat:message')).message.file).toEqual(file)
+  })
+
   it('broadcasts a message to everyone, including the sender as an ack', async () => {
     const { ana, ben, cat } = await room()
     const id = msgId()

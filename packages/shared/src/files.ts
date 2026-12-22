@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { FILE_LIMITS, LIMITS } from './constants'
+import { FILE_LIMITS, LIMITS, VOICE_LIMITS } from './constants'
 
 // ---------------------------------------------------------------------------
 // File names and text
@@ -63,21 +63,42 @@ export function formatBytes(n: number): string {
   return `${text.replace(/\.0$/, '')} ${SIZE_UNITS[unit]}`
 }
 
+/** "0:07", "12:30". */
+export function formatDuration(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000))
+  return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`
+}
+
 const CLIP = '\u{1F4CE}'
+const MICROPHONE = '\u{1F3A4}'
+
+const voiceText = (voice: VoiceInfo): string =>
+  `${MICROPHONE} Voice message (${formatDuration(voice.durationMs)})`
 
 /** The text a file message has in exports. */
 export function fileMessageText(file: ChatFile): string {
-  return `${CLIP} ${file.name} (${formatBytes(file.size)})`
+  return file.voice ? voiceText(file.voice) : `${CLIP} ${file.name} (${formatBytes(file.size)})`
 }
 
 /** The text a file message has in a reply quote. */
 export function fileQuoteText(file: ChatFile): string {
-  return `${CLIP} ${file.name}`
+  return file.voice ? voiceText(file.voice) : `${CLIP} ${file.name}`
 }
 
 // ---------------------------------------------------------------------------
 // Schemas
 // ---------------------------------------------------------------------------
+
+/** What makes an audio file a voice message: recorded in the chat, and played there. */
+export const voiceInfoSchema = z.object({
+  /** Recorded files often don't say how long they are, so the message does. */
+  durationMs: z.int().min(0).max(VOICE_LIMITS.maxDurationMs),
+  /** Loudness over time, one hex digit per bar; empty if it couldn't be measured. */
+  peaks: z
+    .string()
+    .max(VOICE_LIMITS.peaks)
+    .regex(/^[0-9a-f]*$/),
+})
 
 /** What a file message says about its file. The bytes never go through the server. */
 export const chatFileSchema = z.object({
@@ -91,6 +112,7 @@ export const chatFileSchema = z.object({
   type: z.string().max(100),
   /** SHA-256 of the contents, lowercase hex. */
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  voice: voiceInfoSchema.optional(),
 })
 
 /** Setup traffic between the two connections of a transfer, relayed by the server. */
@@ -115,4 +137,5 @@ export const fileSignalSchema = z.discriminatedUnion('kind', [
 ])
 
 export type ChatFile = z.infer<typeof chatFileSchema>
+export type VoiceInfo = z.infer<typeof voiceInfoSchema>
 export type FileSignal = z.infer<typeof fileSignalSchema>

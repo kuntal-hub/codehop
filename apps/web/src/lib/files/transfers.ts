@@ -1,6 +1,7 @@
 import { FILE_LIMITS, type ChatFile, type FileSignal, type ServerMessageOf } from '@codehop/shared'
 import { ulid } from 'ulid'
 import { useChat } from '@/store/chat'
+import { useChatFilePrefs } from '@/store/chatFilePrefs'
 import { useFileTransfers, type DownloadState } from '@/store/fileTransfers'
 import { control } from '../connection'
 import { local } from '../storage'
@@ -13,6 +14,7 @@ import {
   generateKeyPair,
 } from './e2eCrypto'
 import { sha256Hex } from './fileHash'
+import { previewOf } from './kinds'
 import { createDirectTransport, type DirectEvents, type DirectTransport } from './peer'
 import { createRelayTransport, type RelayEvents, type RelayTransport } from './relayClient'
 
@@ -25,7 +27,10 @@ import { createRelayTransport, type RelayEvents, type RelayTransport } from './r
  * On either path the holder sends a header (which file, its size and fingerprint) and then the
  * file in chunks. The downloader trusts its own chat card, not the other page: the header must
  * match the card, the bytes must fit the card's size, and their SHA-256 must match the card's
- * before anything is saved.
+ * before anything is saved or shown.
+ *
+ * A download is either saved to the device (the Download button, or the auto-download setting) or
+ * only loaded, to show a picture, a video or a voice message in the chat.
  */
 
 const INTACT_ERROR = 'Download failed: the file didn’t arrive intact.'
@@ -46,6 +51,8 @@ const RELAY_SETUP_MS = FILE_LIMITS.relayTicketTtlMs
 const ANSWER_WAIT_MS = FILE_LIMITS.setupTimeoutMs + 15_000
 /** How long a saved file's object URL lives (the browser has started the download by then). */
 const REVOKE_URL_MS = 10_000
+/** Media loads by itself until this page holds this much of it; after that, only when asked. */
+const AUTO_MEDIA_BYTES = 200 * 1024 * 1024
 
 // ---------------------------------------------------------------------------
 // Seams (tests replace the transports and the save)
@@ -69,7 +76,7 @@ export function setTransportFactory(f: TransportFactory | null): void {
 
 export type SaveFile = (blob: Blob, name: string) => void | Promise<void>
 
-/** Downloads through an object URL and `<a download>`, never shown inline. */
+/** Saves through an object URL and `<a download>`, typed so that the browser never opens it. */
 function saveWithLink(blob: Blob, name: string): void {
   const url = URL.createObjectURL(new Blob([blob], { type: 'application/octet-stream' }))
   const a = document.createElement('a')
@@ -360,13 +367,19 @@ function endUpload(upload: Upload): void {
 }
 
 /** Keeps a file this page shared, so others can download it while the page is open. */
-export function holdFile(messageId: string, file: File): void {
+export function holdFile(
+  messageId: string,
+  file: File,
+  card: Pick<ChatFile, 'name' | 'type' | 'voice'> = file,
+): void {
   held.set(messageId, file)
+  keepMedia(messageId, card, file)
 }
 
 /** Stops sharing a file: drops it and cancels its uploads, running or queued. */
 export function releaseFile(messageId: string): void {
   held.delete(messageId)
+  dropMedia(messageId)
   for (let i = uploadQueue.length - 1; i >= 0; i--) {
     const q = uploadQueue[i]
     if (q?.messageId !== messageId) continue
@@ -384,8 +397,70 @@ export function heldFileIds(): string[] {
   return [...held.keys()]
 }
 
+/** Lets go of everything this page shared or loaded (the room was left). */
 export function releaseAllFiles(): void {
   for (const id of heldFileIds()) releaseFile(id)
+  for (const id of [...media.keys()]) dropMedia(id)
+  declined.clear()
+}
+
+// ---------------------------------------------------------------------------
+// Media shown in the chat
+// ---------------------------------------------------------------------------
+
+/** Pictures, videos and sound this page has, by message id: its own and the ones it loaded. */
+const media = new Map<string, { blob: Blob; url: string }>()
+/** Media the user stopped loading: not loaded again unless they ask. */
+const declined = new Set<string>()
+
+function keepMedia(
+  messageId: string,
+  card: Pick<ChatFile, 'name' | 'type' | 'voice'>,
+  blob: Blob,
+): void {
+  const preview = previewOf(card)
+  if (!preview || media.has(messageId)) return
+  // Shown as one of the known harmless types, whatever the sender said it is.
+  const url = URL.createObjectURL(blob.slice(0, blob.size, preview.type))
+  media.set(messageId, { blob, url })
+  useFileTransfers.setState((s) => ({ media: { ...s.media, [messageId]: url } }))
+}
+
+function dropMedia(messageId: string): void {
+  const kept = media.get(messageId)
+  if (!kept) return
+  media.delete(messageId)
+  URL.revokeObjectURL(kept.url)
+  useFileTransfers.setState((s) => {
+    const { [messageId]: _gone, ...rest } = s.media
+    return { media: rest }
+  })
+}
+
+/** How much this page holds, or is getting, only to show it. Its own files don't count. */
+function mediaBytes(): number {
+  let bytes = 0
+  for (const [id, m] of media) if (!held.has(id)) bytes += m.blob.size
+  for (const id of [...downloads.keys(), ...downloadQueue]) {
+    if (!toSave.has(id)) bytes += cardOf(id)?.size ?? 0
+  }
+  return bytes
+}
+
+/**
+ * Loads a picture, video or voice message to show it in the chat, without saving it. `auto`: the
+ * user didn't ask for this one, so it isn't done when they stopped it before, or when this page
+ * already holds a lot.
+ */
+export function loadMedia(messageId: string, auto = false): void {
+  if (media.has(messageId) || downloads.has(messageId) || downloadQueue.includes(messageId)) return
+  const card = availableCard(messageId)
+  if (!card || !previewOf(card)) return
+  if (auto && (declined.has(messageId) || mediaBytes() + card.size > AUTO_MEDIA_BYTES)) return
+  declined.delete(messageId)
+  setDownload(messageId, { status: 'waiting', received: 0, size: card.size, relayed: false })
+  downloadQueue.push(messageId)
+  nextDownloads()
 }
 
 // ---------------------------------------------------------------------------
@@ -396,6 +471,8 @@ export function releaseAllFiles(): void {
 const downloads = new Map<string, Download>()
 /** Downloads waiting for one of this page's slots, oldest first. */
 const downloadQueue: string[] = []
+/** The downloads (running or queued) that are saved to the device, not only shown. */
+const toSave = new Set<string>()
 
 function setDownload(messageId: string, state: DownloadState): void {
   useFileTransfers.setState((s) => ({ downloads: { ...s.downloads, [messageId]: state } }))
@@ -563,12 +640,12 @@ class Download extends Transfer {
     }
     // Done is sent before the slot is reused: the server counts this transfer until then.
     this.stop('done')
-    try {
-      await saveFile(blob, this.card.name)
-      patchDownload(this.messageId, { status: 'done', received: this.card.size })
-    } catch {
-      patchDownload(this.messageId, { status: 'failed', error: SAVE_ERROR })
+    const save = toSave.delete(this.messageId)
+    if (!save || useChatFilePrefs.getState().showMedia) {
+      keepMedia(this.messageId, this.card, blob)
     }
+    if (save) await saveDownloaded(this.messageId, this.card, blob)
+    else removeDownload(this.messageId)
   }
 
   /**
@@ -593,7 +670,17 @@ class Download extends Transfer {
   fail(error: string, cancel?: 'cancelled' | 'failed'): void {
     if (this.ended) return
     this.stop(cancel)
+    toSave.delete(this.messageId)
     patchDownload(this.messageId, { status: 'failed', error })
+  }
+}
+
+async function saveDownloaded(messageId: string, card: ChatFile, blob: Blob): Promise<void> {
+  try {
+    await saveFile(blob, card.name)
+    patchDownload(messageId, { status: 'done', received: card.size })
+  } catch {
+    patchDownload(messageId, { status: 'failed', error: SAVE_ERROR })
   }
 }
 
@@ -621,7 +708,10 @@ function nextDownloads(): void {
     if (messageId === undefined) return
     const card = availableCard(messageId)
     if (card) request(messageId, card)
-    else patchDownload(messageId, { status: 'failed', error: GONE_ERROR })
+    else {
+      toSave.delete(messageId)
+      patchDownload(messageId, { status: 'failed', error: GONE_ERROR })
+    }
   }
 }
 
@@ -630,13 +720,31 @@ function downloadOf(transferId: string): Download | undefined {
   return undefined
 }
 
-/** Downloads a file shown in chat (again, if it was downloaded before). */
+/** Downloads a file shown in chat and saves it (again, if it was downloaded before). */
 export function startDownload(messageId: string): void {
-  if (downloads.has(messageId) || downloadQueue.includes(messageId)) return
+  const kept = media.get(messageId)
+  const keptCard = kept && cardOf(messageId)
+  if (kept && keptCard) {
+    // Already on this page (it is shown in the chat): nothing to transfer.
+    const { size } = keptCard
+    setDownload(messageId, { status: 'receiving', received: size, size, relayed: false })
+    void saveDownloaded(messageId, keptCard, kept.blob)
+    return
+  }
+  if (downloads.has(messageId)) {
+    // Being loaded to be shown: saved too, once it is here.
+    toSave.add(messageId)
+    return
+  }
+  const queued = downloadQueue.indexOf(messageId)
+  if (queued >= 0) downloadQueue.splice(queued, 1)
   const card = availableCard(messageId)
   if (!card) return
   setDownload(messageId, { status: 'waiting', received: 0, size: card.size, relayed: false })
-  downloadQueue.push(messageId)
+  toSave.add(messageId)
+  // Ahead of what is only loaded to be shown.
+  const firstShown = downloadQueue.findIndex((id) => !toSave.has(id))
+  downloadQueue.splice(firstShown < 0 ? downloadQueue.length : firstShown, 0, messageId)
   nextDownloads()
 }
 
@@ -644,6 +752,8 @@ export function startDownload(messageId: string): void {
 export function cancelDownload(messageId: string): void {
   const queued = downloadQueue.indexOf(messageId)
   if (queued >= 0) downloadQueue.splice(queued, 1)
+  toSave.delete(messageId)
+  declined.add(messageId)
   downloads.get(messageId)?.stop('cancelled')
   removeDownload(messageId)
 }
@@ -653,6 +763,7 @@ export function fileUnavailable(messageId: string): void {
   const queued = downloadQueue.indexOf(messageId)
   if (queued >= 0) {
     downloadQueue.splice(queued, 1)
+    toSave.delete(messageId)
     patchDownload(messageId, { status: 'failed', error: GONE_ERROR })
   }
   downloads.get(messageId)?.fail(GONE_ERROR)
@@ -676,7 +787,8 @@ export function fileRequestRefused(): void {
 
 /**
  * The control connection dropped (or the room was left): the server has forgotten every transfer
- * of this page, so they all end here too. Shared files stay held, to be claimed again.
+ * of this page, so they all end here too. Shared files stay held, to be claimed again. Media that
+ * was only being loaded to be shown goes back to not loaded, so it loads again once reconnected.
  */
 export function abortTransfers(): void {
   if (uploads.size > 0 || uploadQueue.length > 0) {
@@ -686,9 +798,15 @@ export function abortTransfers(): void {
     countUploads()
   }
   for (const messageId of downloadQueue.splice(0)) {
-    patchDownload(messageId, { status: 'failed', error: DROPPED_ERROR })
+    if (toSave.delete(messageId)) {
+      patchDownload(messageId, { status: 'failed', error: DROPPED_ERROR })
+    } else removeDownload(messageId)
   }
-  for (const download of [...downloads.values()]) download.fail(DROPPED_ERROR)
+  for (const download of [...downloads.values()]) {
+    const save = toSave.has(download.messageId)
+    download.fail(DROPPED_ERROR)
+    if (!save) removeDownload(download.messageId)
+  }
 }
 
 // ---------------------------------------------------------------------------

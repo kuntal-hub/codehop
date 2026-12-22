@@ -1,11 +1,11 @@
 import { isListed, LIMITS, type RoomSettings } from '@codehop/shared'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { deleteRoom, updateSettings } from '@/lib/admin'
 import { useBrowserNotifications } from '@/lib/notifications/useBrowserNotifications'
 import { discardSolo } from '@/lib/solo/soloSession'
-import { enterChatMode, exitChatMode } from '@/lib/chatMode'
+import { enterChatMode, turnOffChatMode } from '@/lib/chatMode'
 import { MOBILE_QUERY, useMediaQuery, useTouchDevice } from '@/lib/useMediaQuery'
 import {
   deviceDefaults,
@@ -21,6 +21,8 @@ import { setChatPref, setDnd, useNotifications } from '@/store/notifications'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
 import { useWorkspace } from '@/store/workspace'
+import { ChatFilesSection } from './ChatFilesSection'
+import { Row, Select, Toggle } from './settingsControls'
 
 const JOIN_MODE = { auto: 'Join instantly', ask: 'Ask host first' } as const
 const EXPORT_MODE = { all: 'Everyone', selected: 'Selected people', none: 'Host only' } as const
@@ -29,81 +31,6 @@ const PARTICIPANT_OPTIONS = Array.from(
   { length: LIMITS.maxParticipants - LIMITS.minParticipants + 1 },
   (_, i) => LIMITS.minParticipants + i,
 )
-
-function Row({
-  label,
-  children,
-  htmlFor,
-}: {
-  label: string
-  children: ReactNode
-  htmlFor?: string
-}) {
-  return (
-    <div className="flex items-center justify-between gap-2 px-5 py-1.5">
-      <label className="text-muted text-xs" htmlFor={htmlFor}>
-        {label}
-      </label>
-      <span className="text-fg text-xs">{children}</span>
-    </div>
-  )
-}
-
-function Select<T extends string | number>({
-  id,
-  value,
-  options,
-  onChange,
-}: {
-  id: string
-  value: T
-  options: readonly { value: T; label: string }[]
-  onChange: (value: T) => void
-}) {
-  return (
-    <select
-      id={id}
-      data-testid={id}
-      value={String(value)}
-      onChange={(e) => {
-        const picked = options.find((o) => String(o.value) === e.target.value)
-        if (picked) onChange(picked.value)
-      }}
-      className="bg-input text-input-fg border-input-border focus:border-focus h-[24px] rounded-[2px] border px-1 text-xs outline-none"
-    >
-      {options.map((o) => (
-        <option key={String(o.value)} value={String(o.value)}>
-          {o.label}
-        </option>
-      ))}
-    </select>
-  )
-}
-
-function Toggle({
-  id,
-  checked,
-  onChange,
-}: {
-  id: string
-  checked: boolean
-  onChange: (on: boolean) => void
-}) {
-  return (
-    <span className="flex items-center gap-1.5">
-      <input
-        id={id}
-        data-testid={id}
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => {
-          onChange(e.target.checked)
-        }}
-      />
-      {checked ? 'On' : 'Off'}
-    </span>
-  )
-}
 
 const FONT_SIZES = Array.from(
   { length: FONT_SIZE.max - FONT_SIZE.min + 1 },
@@ -422,18 +349,19 @@ function ChatModeSection() {
   return (
     <section data-testid="chat-mode-settings">
       <h3 className="text-fg-strong px-5 pb-1 text-[11px] font-bold uppercase">Chat mode</h3>
-      <Row label="Show only the chat" htmlFor="setting-chat-mode">
+      <Row label="Open rooms in chat mode" htmlFor="setting-chat-mode">
         <Toggle
           id="setting-chat-mode"
           checked={chatMode}
           onChange={(on) => {
             if (on) enterChatMode()
-            else exitChatMode()
+            else turnOffChatMode()
           }}
         />
       </Row>
       <p className="text-muted px-5 text-[11px]">
-        The room becomes a full-screen chat app: no code, no bars. Tap Exit at the top to come back.
+        A room becomes a full-screen chat app: no code, no bars. Exit at the top brings the rest of
+        this room back; the next room opens in chat mode again. Saved in this browser.
       </p>
     </section>
   )
@@ -478,6 +406,7 @@ export function SettingsView() {
         )}
       </section>
       {!solo && <NotificationSettingsSection />}
+      {!solo && <ChatFilesSection />}
       <EditorSettingsSection />
       {!solo && settings && <RoomSettingsSection settings={settings} isHost={isHost} />}
       {solo && <SoloDangerZone />}

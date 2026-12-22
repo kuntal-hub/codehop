@@ -58,12 +58,38 @@ service is asleep, and it works offline.
 ## Chat mode (phones)
 
 On a small screen a room can be just its chat: a full-screen conversation with no code, status bar
-or navigation. Turn it on with **Chat mode** at the top of the Chat view, or in the settings under More (**Show only the chat**). **Exit** at the top right goes back with one tap. It is a personal setting,
-kept in this browser, so it is still on after a reload.
+or navigation. Turn it on with **Chat mode** at the top of the Chat view, or in the settings under
+More (**Open rooms in chat mode**). It is a personal setting, kept in this browser: every room you
+join on that phone then opens in chat mode. **Exit** at the top right goes back with one tap, for
+this room only; the switch in the settings turns it off for good.
 
 - **Swipe a message right** to reply to it.
 - **Touch and hold** a message for Reply, Copy text, Edit and Delete (the host can delete anyone's).
 - **Tap the names** at the top to see who is here and to invite people.
+- While someone is writing, moving dots appear where their message will be.
+
+## Message status
+
+Your own messages show how far they have got. Point at the ticks (or, in chat mode, touch and hold
+the message) to see who has received and read it.
+
+| Mark           | Meaning                                                                               |
+| -------------- | ------------------------------------------------------------------------------------- |
+| Clock          | Waiting to send (you're offline).                                                     |
+| One tick       | The room has it.                                                                      |
+| Two ticks      | Everyone who was in the room when you sent it has received it.                        |
+| Two blue ticks | All of them have had it on screen, in the window they were using, with the chat open. |
+
+Someone who went offline without receiving a message isn't waited for. The server keeps only two
+times per person (received up to, read up to), for as long as the room exists.
+
+## Emoji and voice messages
+
+The smiley in the chat box opens the emoji picker: search, groups and the ones you used last (kept
+in this browser). With nothing written, the microphone takes the place of the send button: tap it
+to record, then send the recording or throw it away. A voice message is up to 10 minutes long and
+is a file like any other (see [Files in chat](#files-in-chat)), so others can load it only while
+your page is open. The microphone is on only while the recording bar shows.
 
 ## Chat from the terminal
 
@@ -86,6 +112,19 @@ chat panel, pasting a file into the chat box, or **Share a file in chat…** in 
 Everyone sees a card with the file's name and size and can download it. Any file type, up to 25 MB,
 at most 5 files at a time.
 
+**Pictures and videos show in the chat** (PNG, JPEG, GIF, WebP, AVIF, BMP; MP4, WebM, Ogg and MOV
+where the browser can play them). They load by themselves when they come into view, and stay for as
+long as your page is open, also after the sender has left. SVG files stay cards, because they can
+contain code.
+
+**Settings → Files in chat** (kept in this browser, the same for every room):
+
+- **Show pictures and videos:** turn it off to load each one, and each voice message, only when you
+  tap it.
+- **Download new files automatically** (off at first): saves files others share while you're in the
+  room to your downloads folder. Pick the file types and the largest size. Voice messages and files
+  from before you joined are left out. The browser may ask once to allow several downloads.
+
 **Codehop never stores a file.** The file stays in the sender's open page and goes straight to
 each person who downloads it. The server only introduces the two browsers to each other and keeps
 the card (name, size, type and a fingerprint), the same way it keeps chat text. The file itself is
@@ -103,7 +142,8 @@ checked against the fingerprint after it arrives, and discarded if it doesn't ma
   tier.
 - **Your IP address:** two browsers that connect directly can see each other's IP addresses. This
   only happens between a downloader and the person who shared that file, never between everyone
-  in the room. If that matters to you, don't share or download files.
+  in the room. Pictures, videos and voice messages load by themselves, which counts as downloading:
+  if this matters to you, turn off **Show pictures and videos**, and don't share or download files.
 - **Through Codehop's server (fallback):** if a direct connection can't be made within 10 seconds
   (strict firewalls, some mobile networks) or breaks, the download starts over through the server,
   which passes the bytes along a piece at a time without keeping them: no file content, name or size

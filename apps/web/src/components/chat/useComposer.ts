@@ -63,6 +63,8 @@ export function useComposer() {
   const [undo, setUndo] = useState<UndoState | null>(null)
   const ref = useRef<HTMLTextAreaElement>(null)
   const pendingCaret = useRef<number | null>(null)
+  /** Where the next emoji goes, while the picker is open. */
+  const insertAt = useRef<number | null>(null)
   const connected = useConnection((s) => s.status === 'connected')
   const replyingTo = useChat((s) => s.replyingTo)
   const replyTarget = useChat((s) =>
@@ -165,6 +167,27 @@ export function useComposer() {
     })
   }
 
+  /** Puts `piece` where the cursor is (or replaces the selection), without taking the focus. */
+  function insert(piece: string) {
+    const el = ref.current
+    const from = insertAt.current ?? el?.selectionStart ?? text.length
+    const to = insertAt.current ?? el?.selectionEnd ?? from
+    insertAt.current = from + piece.length
+    setText(text.slice(0, from) + piece + text.slice(to))
+    setUndo(null)
+    if (!editing) signalTyping()
+  }
+
+  /** The picker closed; `focus` puts the cursor back in the text, after what was inserted. */
+  function endInsert(focus: boolean) {
+    const at = insertAt.current
+    insertAt.current = null
+    const el = ref.current
+    if (!focus || !el) return
+    el.focus()
+    if (at !== null) el.setSelectionRange(at, at)
+  }
+
   const own = replyTarget?.authorId === you
   return {
     ref,
@@ -204,6 +227,8 @@ export function useComposer() {
       setUndo(null)
       if (!editing && next.trim() !== '') signalTyping()
     },
+    insert,
+    endInsert,
     submit,
     onKeyDown,
     onPaste,

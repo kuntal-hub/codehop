@@ -23,8 +23,12 @@ function buzz(): void {
   if ('vibrate' in navigator) navigator.vibrate(12)
 }
 
-/** Whether the touch is on something that scrolls sideways itself (a wide code block or table). */
+/**
+ * Whether the touch is on something that is dragged sideways itself: a wide code block or table, or
+ * the time bar of a video or voice message.
+ */
 function scrollsSideways(target: EventTarget, row: Element): boolean {
+  if ((target as Element).closest('[data-no-swipe]')) return true
   for (let el = target as Element | null; el && el !== row; el = el.parentElement) {
     if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX))
       return true

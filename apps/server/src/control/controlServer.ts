@@ -101,6 +101,7 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
       limit: FILE_LIMITS.signalLimitPerMin,
       windowMs: 60_000,
     })
+    const receiptLimiter = new RateLimiter(RECEIPT_LIMIT)
     const invalidLimiter = new RateLimiter(config.rateLimits.invalidMessages)
     const presenceLimiter = new RateLimiter(PRESENCE_SYNC_LIMIT)
     const inviteLimiter = new RateLimiter(config.rateLimits.invites)
@@ -117,12 +118,14 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
 
       // Restored or imported chat history arrives in many frames at once, and file transfer
       // setup trades many ICE candidates: those have their own, looser limits instead of the
-      // general one.
+      // general one. Receipts have one too, so reading a busy chat never blocks writing in it.
       const limiter = isBulkChat(data, isBinary)
         ? bulkLimiter
-        : isFileSignal(data, isBinary)
+        : isFrame(data, isBinary, 'file:signal')
           ? signalLimiter
-          : messageLimiter
+          : isFrame(data, isBinary, 'chat:receipt')
+            ? receiptLimiter
+            : messageLimiter
       if (!limiter.tryHit('s')) {
         if (!rateLimitNotified) {
           rateLimitNotified = true
@@ -293,6 +296,9 @@ export function createControlServer(deps: ControlServerDeps): ControlServer {
       case 'chat:typing':
         chat.typing(conn)
         return
+      case 'chat:receipt':
+        reply(conn, msg.type, chat.receipt(conn, msg.delivered, msg.read))
+        return
       case 'chat:send-file':
         reply(conn, msg.type, chat.sendFile(conn, msg.id, msg.file, msg.replyTo))
         return
@@ -395,24 +401,21 @@ const JOIN_PERSON_LIMIT = { limit: 10, windowMs: 60_000 }
 /** `presence:sync` per socket: sent on connect and whenever the list or the switch changes. */
 const PRESENCE_SYNC_LIMIT = { limit: 20, windowMs: 60_000 }
 
+/** `chat:receipt` per socket; clients send at most one a second. */
+const RECEIPT_LIMIT = { limit: 90, windowMs: 60_000 }
+
 /** Frames of restored or imported chat history (500 messages of 100 KB need ~125 frames). */
 const BULK_CHAT_LIMIT = { limit: 150, windowMs: 60_000 }
 
-/** Cheap check on the raw frame, before parsing, to pick the rate limiter. */
-function isBulkChat(data: RawData, isBinary: boolean): boolean {
+/** Cheap check of a raw frame's type, before parsing, to pick the rate limiter. */
+function isFrame(data: RawData, isBinary: boolean, type: ClientMessage['type']): boolean {
   if (isBinary) return false
   const head = (Buffer.isBuffer(data) ? data : Buffer.from(rawToString(data))).subarray(0, 40)
-  const text = head.toString('utf8')
-  return (
-    text.startsWith('{"type":"room:restore:chat"') || text.startsWith('{"type":"room:import:chat"')
-  )
+  return head.toString('utf8').startsWith(`{"type":"${type}"`)
 }
 
-/** `file:signal` frames carry SDP and ICE candidates, so a transfer sends a burst of them. */
-function isFileSignal(data: RawData, isBinary: boolean): boolean {
-  if (isBinary) return false
-  const head = (Buffer.isBuffer(data) ? data : Buffer.from(rawToString(data))).subarray(0, 40)
-  return head.toString('utf8').startsWith('{"type":"file:signal"')
+function isBulkChat(data: RawData, isBinary: boolean): boolean {
+  return isFrame(data, isBinary, 'room:restore:chat') || isFrame(data, isBinary, 'room:import:chat')
 }
 
 function rawToString(data: RawData): string {

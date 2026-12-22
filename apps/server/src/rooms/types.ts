@@ -53,6 +53,8 @@ export interface Room {
   readonly messageIndex: Map<string, StoredMessage>
   /** Ids of deleted messages (bounded). */
   readonly tombstones: Set<string>
+  /** How far each member has got in the chat, by memberId (kept when they leave; bounded). */
+  readonly receipts: Map<string, { delivered: number; read: number }>
   /** Open tabs in creation order (≤ LIMITS.maxTabs). Content lives in Hocuspocus. */
   readonly tabs: Map<string, StoredTab>
   /** Pending `ask`-mode join requests by requestId. */

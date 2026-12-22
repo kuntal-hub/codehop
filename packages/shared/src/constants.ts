@@ -37,6 +37,13 @@ export const PATHS = {
   relay: '/relay',
 } as const
 
+/** Voice messages in chat. */
+export const VOICE_LIMITS = {
+  maxDurationMs: 10 * 60_000,
+  /** Bars of the little waveform, one hex digit each. */
+  peaks: 40,
+} as const
+
 /** File sharing in chat: transfer, signaling and relay limits. */
 export const FILE_LIMITS = {
   /** Files sent per pick; the rest are dropped. */
