@@ -11,13 +11,22 @@ import {
 import { useNavigate } from 'react-router'
 import { Codicon } from '@/components/Codicon'
 import { Tooltip } from '@/components/ui/tooltip'
+import { signalTyping } from '@/lib/chat/chatActions'
+import { isWritingReply, replyNumbers } from '@/lib/chat/replyNumbers'
 import { currentRegistry } from '@/lib/terminal/commands'
 import { commonPrefix, complete } from '@/lib/terminal/parse'
-import { answerQuestion, interrupt, promptInfo, runLine } from '@/lib/terminal/runner'
+import {
+  answerQuestion,
+  interrupt,
+  promptInfo,
+  runLine,
+  sendLiveInput,
+} from '@/lib/terminal/runner'
 import { welcome } from '@/lib/terminal/sessions'
 import type { Candidate, PromptInfo } from '@/lib/terminal/types'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
+import { useChat } from '@/store/chat'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
 import { useTabs } from '@/store/tabs'
@@ -28,6 +37,7 @@ import {
   fillPrompt,
   openFind,
   setActiveSession,
+  setReplyPins,
   useTerminal,
 } from '@/store/terminal'
 import { LinksContext, type TerminalLinks } from './links'
@@ -82,6 +92,8 @@ export function SessionPane({
   const lines = useTerminal((s) => s.sessions[id]?.lines ?? EMPTY)
   const busy = useTerminal((s) => s.sessions[id]?.busy ?? false)
   const question = useTerminal((s) => s.sessions[id]?.question ?? null)
+  // The live chat is reading what is typed: the prompt sends messages instead of running commands.
+  const live = useTerminal((s) => s.sessions[id]?.live ?? false)
   const name = useTerminal((s) => s.sessions[id]?.name ?? '')
   const history = useTerminal((s) => s.history)
   const focusRequest = useTerminal((s) => s.focusRequest)
@@ -117,6 +129,12 @@ export function SessionPane({
         setActiveSession(id)
         fillPrompt(id, text)
       },
+      session: id,
+      reply: (n) => {
+        setActiveSession(id)
+        const chatting = useTerminal.getState().sessions[id]?.live === true
+        fillPrompt(id, `${chatting ? '/' : ''}reply ${String(n)} `)
+      },
     }),
     [id, navigate],
   )
@@ -146,6 +164,18 @@ export function SessionPane({
       }),
     [id],
   )
+
+  // The reply numbers hold still while a reply is typed, so a message arriving meanwhile can't
+  // make it answer the wrong one.
+  const replying = question === null && isWritingReply(value)
+  useLayoutEffect(() => {
+    if (!replying) return
+    const { messages, clearedAt } = useChat.getState()
+    setReplyPins(id, replyNumbers(messages, clearedAt))
+    return () => {
+      setReplyPins(id, null)
+    }
+  }, [id, replying])
 
   // Keep the newest output in view, unless the user scrolled up to read.
   useLayoutEffect(() => {
@@ -208,6 +238,10 @@ export function SessionPane({
       answerQuestion(id, line)
       return
     }
+    if (live) {
+      sendLiveInput(id, line)
+      return
+    }
     void runLine(id, line, (to) => void navigate(to))
   }
 
@@ -220,6 +254,7 @@ export function SessionPane({
   }
 
   function onTab(backwards: boolean) {
+    if (busy) return
     if (menu && menu.candidates.length > 0) {
       const n = Math.min(menu.candidates.length, MAX_MENU)
       const next =
@@ -250,6 +285,8 @@ export function SessionPane({
   }
 
   function historyStep(dir: -1 | 1) {
+    // The history holds commands: they would be sent as messages in the live chat.
+    if (busy) return
     const prefix = histIndex === null ? value : draft
     if (histIndex === null) setDraft(value)
     let i = histIndex ?? history.length
@@ -304,8 +341,9 @@ export function SessionPane({
       cancelLine()
       return
     }
-    // While a command runs, only Ctrl+C (and the panel's shortcuts) do anything.
-    if (busy && question === null) {
+    // While a command runs, only Ctrl+C (and the panel's shortcuts) do anything, unless it reads
+    // what is typed.
+    if (busy && question === null && !live) {
       if (e.key.length === 1 || ['Enter', 'Backspace', 'Delete', 'Tab'].includes(e.key)) {
         e.preventDefault()
       }
@@ -354,7 +392,7 @@ export function SessionPane({
     }
   }
 
-  const busyHidden = busy && question === null
+  const busyHidden = busy && question === null && !live
   const menuShown = menu ? menu.candidates.slice(0, MAX_MENU) : []
 
   return (
@@ -435,6 +473,11 @@ export function SessionPane({
                 ))}
                 <span className="term-muted"> [y/N] </span>
               </span>
+            ) : live ? (
+              <span className="shrink-0 whitespace-pre" data-testid="terminal-live-prompt">
+                <span className="term-magenta font-bold">chat</span>
+                <span className="term-muted"> › </span>
+              </span>
             ) : (
               <PromptLabel info={prompt} />
             )}
@@ -444,7 +487,10 @@ export function SessionPane({
                 aria-hidden
                 className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre"
               >
-                {question !== null ? value : <HighlightedInput text={value} live />}
+                {question !== null || live ? value : <HighlightedInput text={value} live />}
+                {live && question === null && value === '' && (
+                  <span className="term-muted">Message the room…</span>
+                )}
                 <span className="term-muted">{ghost}</span>
               </div>
               <input
@@ -456,6 +502,8 @@ export function SessionPane({
                   setCaretAtEnd(el.selectionStart === el.value.length)
                   setMenu(null)
                   setHistIndex(null)
+                  if (live && question === null && el.value.trim() !== '' && el.value[0] !== '/')
+                    signalTyping()
                 }}
                 onFocus={() => {
                   if (!useTerminal.getState().sessions[id]) return
@@ -465,12 +513,18 @@ export function SessionPane({
                 onKeyUp={syncOverlay}
                 onSelect={syncOverlay}
                 onScroll={syncOverlay}
-                aria-label={question !== null ? 'Answer y or n' : `${name}: command`}
+                aria-label={
+                  question !== null
+                    ? 'Answer y or n'
+                    : live
+                      ? `${name}: chat message`
+                      : `${name}: command`
+                }
                 autoComplete="off"
                 autoCapitalize="off"
                 autoCorrect="off"
                 spellCheck={false}
-                enterKeyHint={question !== null ? 'done' : 'go'}
+                enterKeyHint={question !== null ? 'done' : live ? 'send' : 'go'}
                 data-testid="terminal-input"
                 className="term-input relative w-full p-0"
               />

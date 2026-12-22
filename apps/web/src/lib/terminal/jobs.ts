@@ -6,6 +6,7 @@
 
 const controllers = new Map<string, AbortController>()
 const answers = new Map<string, (yes: boolean) => void>()
+const liveInputs = new Map<string, (line: string) => void>()
 
 export function startJob(sessionId: string): AbortController {
   const c = new AbortController()
@@ -29,4 +30,14 @@ export function setAnswer(sessionId: string, answer: ((yes: boolean) => void) | 
 
 export function giveAnswer(sessionId: string, yes: boolean): void {
   answers.get(sessionId)?.(yes)
+}
+
+/** Lets the running command read what is typed (`chat tail`), or stops that (null). */
+export function setLiveInput(sessionId: string, read: ((line: string) => void) | null): void {
+  if (read) liveInputs.set(sessionId, read)
+  else liveInputs.delete(sessionId)
+}
+
+export function giveLiveInput(sessionId: string, line: string): void {
+  liveInputs.get(sessionId)?.(line)
 }

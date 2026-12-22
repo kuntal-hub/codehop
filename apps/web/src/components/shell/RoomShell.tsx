@@ -10,7 +10,9 @@ import { RoomStatusBar } from './RoomStatusBar'
 import { SideBar } from './SideBar'
 import { MobileShell } from './MobileShell'
 import { RoomOverlays } from './RoomOverlays'
-import { useMediaQuery } from '@/lib/useMediaQuery'
+import { ChatModeShell } from '@/components/chatmode/ChatModeShell'
+import { MOBILE_QUERY, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePrefs } from '@/store/prefs'
 import { focusChatInput, registerShell, setChatShown, setTerminalShown, shell } from '@/store/ui'
 import { isSolo, useWorkspace } from '@/store/workspace'
 
@@ -29,18 +31,18 @@ function HorizontalResizeHandle() {
   )
 }
 
-/** Below this width the room shows one view at a time (§12). */
-export const MOBILE_QUERY = '(max-width: 899px)'
-
 /** Terminal height when it opens for the first time, and when un-maximized. */
 const TERMINAL_DEFAULT = '35%'
 const TERMINAL_MAX = '85%'
 
 export function RoomShell() {
   const mobile = useMediaQuery(MOBILE_QUERY)
+  const chatMode = usePrefs((s) => s.chatMode)
+  // Solo has no chat.
+  const solo = useWorkspace((s) => s.mode === 'solo')
   return (
     <>
-      {mobile ? <MobileShell /> : <DesktopShell />}
+      {!mobile ? <DesktopShell /> : chatMode && !solo ? <ChatModeShell /> : <MobileShell />}
       <RoomOverlays />
     </>
   )

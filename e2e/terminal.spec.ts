@@ -62,6 +62,78 @@ test('drive the room from the terminal', async ({ browser }) => {
   await expect(pane(ben).getByTestId('terminal-prompt').last()).toContainText('$')
 })
 
+test('chat live from the terminal, reply by number, and clear the chat', async ({ browser }) => {
+  const { ana, ben } = await twoPeople(browser)
+  const benChat = ben.getByTestId('chat-message')
+  await openTerminal(ana)
+  for (const [i, text] of ['Hello', 'How are you?', 'Fine, thanks', 'And you?'].entries()) {
+    await ben.getByTestId('chat-input').fill(text)
+    await ben.getByTestId('chat-input').press('Enter')
+    await expect(ana.getByTestId('chat-message')).toHaveCount(i + 1)
+  }
+
+  // Numbers count back from the newest message; an apostrophe is just text.
+  await run(ana, "reply 1 I'm doing well")
+  await expect(output(ana)).toContainText('replied to Ben: And you?')
+  await expect(benChat.last()).toContainText("I'm doing well")
+  await expect(benChat.last().getByTestId('chat-reply-quote')).toContainText('And you?')
+  await run(ana, 'reply 3 great')
+  await expect(benChat.last().getByTestId('chat-reply-quote')).toContainText('Fine, thanks')
+  await run(ana, 'reply 99 nope')
+  await expect(output(ana)).toContainText('no message 99')
+
+  // The number stays on its message while a reply is typed, even if another one arrives.
+  await prompt(ana).fill('reply 1 ')
+  await ben.getByTestId('chat-input').fill('interrupting')
+  await ben.getByTestId('chat-input').press('Enter')
+  await expect(ana.getByTestId('chat-message')).toHaveCount(7)
+  await prompt(ana).pressSequentially('to great')
+  await prompt(ana).press('Enter')
+  await expect(benChat.last()).toContainText('to great')
+  await expect(benChat.last().getByTestId('chat-reply-quote')).not.toContainText('interrupting')
+
+  // Live: what is typed is sent, what others write appears.
+  await run(ana, 'chat tail')
+  await expect(pane(ana).getByTestId('terminal-live-prompt')).toBeVisible()
+  await run(ana, "it's live")
+  await expect(benChat.last()).toContainText("it's live")
+  await expect(output(ana).getByText("it's live")).toBeVisible()
+  await ben.getByTestId('chat-input').fill('I see you')
+  await ben.getByTestId('chat-input').press('Enter')
+  await expect(output(ana).getByText('I see you')).toBeVisible()
+  await run(ana, '/reply 1 hi Ben')
+  await expect(benChat.last().getByTestId('chat-reply-quote')).toContainText('I see you')
+  // Clicking a message's number starts a reply to it.
+  await output(ana).getByRole('button', { name: 'Reply to message 2', exact: true }).last().click()
+  await expect(prompt(ana)).toHaveValue('/reply 2 ')
+  await prompt(ana).fill('')
+  await run(ana, '/nope')
+  await expect(output(ana)).toContainText('unknown command /nope')
+  await prompt(ana).press('Control+c')
+  await expect(pane(ana).getByTestId('terminal-live-prompt')).toHaveCount(0)
+  const sent = await benChat.count()
+
+  // Clearing asks first, and is only for Ana.
+  await run(ana, 'clear chat')
+  await expect(pane(ana).getByTestId('terminal-question')).toContainText('Clear the chat history')
+  await run(ana, 'n')
+  await expect(ana.getByTestId('chat-message')).toHaveCount(sent)
+  await run(ana, 'clear chat')
+  await run(ana, 'y')
+  await expect(output(ana)).toContainText('Chat cleared for you')
+  await expect(ana.getByTestId('chat-message')).toHaveCount(0)
+  await expect(output(ana)).not.toContainText('I see you')
+  await expect(benChat).toHaveCount(sent)
+
+  // It stays cleared after a reload, and new messages show.
+  await ana.reload()
+  await expect(ana.getByTestId('status-members')).toContainText('2/')
+  await ben.getByTestId('chat-input').fill('fresh start')
+  await ben.getByTestId('chat-input').press('Enter')
+  await expect(ana.getByTestId('chat-message')).toHaveCount(1)
+  await expect(ana.getByTestId('chat-message')).toContainText('fresh start')
+})
+
 test('completion, history and confirmations', async ({ browser }) => {
   const { ana } = await twoPeople(browser)
   await openTerminal(ana)

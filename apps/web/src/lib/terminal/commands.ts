@@ -2,7 +2,6 @@ import {
   LIMITS,
   TAB_LANGUAGES,
   TAB_LANGUAGE_IDS,
-  chatTextSchema,
   displayNameSchema,
   formatRoomCode,
   tabLanguageFromHint,
@@ -18,7 +17,6 @@ import {
   removeMember,
   updateSettings,
 } from '@/lib/admin'
-import { copyLastMessage, sendChat } from '@/lib/chat/chatActions'
 import { copyText } from '@/lib/clipboard'
 import { roomLink } from '@/lib/config'
 import { getActiveEditor, revealWhenReady } from '@/lib/editor/activeEditor'
@@ -40,8 +38,6 @@ import {
   setTabLocked,
   tabText,
 } from '@/lib/tabs/tabActions'
-import { useChat } from '@/store/chat'
-import type { ChatEntry } from '@/store/chatModel'
 import { useConnection } from '@/store/connection'
 import { usePrefs } from '@/store/prefs'
 import { useRoom } from '@/store/room'
@@ -50,6 +46,7 @@ import { newFileNameError, useTabs } from '@/store/tabs'
 import { clearHistory, clearLines, useTerminal } from '@/store/terminal'
 import { setPaletteOpen, setShareOpen, shell, type SideView } from '@/store/ui'
 import { isSolo } from '@/store/workspace'
+import { CHAT_COMMANDS } from './chatCommands'
 import { quote, usageLine, type Registry } from './parse'
 import { killTerminal } from './sessions'
 import { TERMINAL_COMMANDS } from './terminalCommands'
@@ -323,32 +320,6 @@ const requestCompleter: Completer = () => [
   { value: 'all', hint: 'every waiting request' },
   ...useRoom.getState().joinRequests.map((r) => ({ value: quote(r.name), hint: r.deviceLabel })),
 ]
-
-// --- chat ---
-
-function printMessage(print: Printer, m: ChatEntry, you: string | undefined): void {
-  if (m.system === true) {
-    print.line(muted(`[${time(m.createdAt)}] ${m.text}`))
-    return
-  }
-  const mine = m.authorId === you
-  const head: Seg[] = [
-    muted(`[${time(m.createdAt)}] `),
-    { text: m.authorName, tone: mine ? 'green' : 'cyan' },
-    muted(': '),
-  ]
-  if (m.deleted === true) {
-    print.line(...head, muted('(message deleted)'))
-    return
-  }
-  const [first = '', ...more] = m.text.split('\n')
-  const tail: Seg[] = []
-  if (m.pending === true) tail.push(muted('  (sending…)'))
-  if (m.editedAt !== undefined) tail.push(muted('  (edited)'))
-  print.line(...head, first, ...tail)
-  const indent = ' '.repeat(time(m.createdAt).length + 3)
-  for (const l of more) print.line(indent, l)
-}
 
 // ---------------------------------------------------------------------------
 // Groups and commands
@@ -958,117 +929,7 @@ const COMMANDS: CommandDef[] = [
   },
 
   // ---------------------------------------------------------------- chat
-  {
-    name: 'say',
-    aliases: ['chat send'],
-    group: 'chat',
-    summary: 'Send a chat message',
-    roomOnly: true,
-    raw: true,
-    args: [{ name: 'message', rest: true }],
-    details: ['Everything after the command is sent as typed, Markdown included.'],
-    examples: ['say hello everyone', 'say `npm run dev` works now'],
-    run: ({ print, rest }) => {
-      room()
-      const text = rest.trim()
-      if (!chatTextSchema.safeParse(text).success) {
-        throw new CommandError(
-          `a message must be 1 byte to ${String(LIMITS.maxMessageBytes / 1024)} KB`,
-        )
-      }
-      sendChat(text)
-      print.line({ text: '→ ', tone: 'green' }, muted('sent'))
-    },
-  },
-  {
-    name: 'chat log',
-    aliases: ['messages'],
-    group: 'chat',
-    summary: 'Show the latest messages',
-    roomOnly: true,
-    args: [{ name: 'count', optional: true }],
-    examples: ['chat log', 'chat log 50'],
-    run: ({ print, args }) => {
-      const n = args[0] === undefined ? 10 : Number(args[0])
-      if (!Number.isInteger(n) || n < 1) throw new CommandError('the count must be a whole number')
-      const all = useChat.getState().messages
-      if (all.length === 0) {
-        print.line(muted('No messages yet. Send one with '), {
-          text: 'say <message>',
-          fill: 'say ',
-        })
-        return
-      }
-      const you = useRoom.getState().info?.you
-      if (all.length > n) print.line(muted(`… ${String(all.length - n)} earlier messages`))
-      for (const m of all.slice(-n)) printMessage(print, m, you)
-    },
-  },
-  {
-    name: 'chat tail',
-    aliases: ['tail'],
-    group: 'chat',
-    summary: 'Follow the chat live until Ctrl+C',
-    roomOnly: true,
-    run: async ({ print, signal }) => {
-      const you = room().you
-      const seen = new Set(
-        useChat
-          .getState()
-          .messages.filter((m) => m.pending !== true)
-          .map((m) => m.id),
-      )
-      print.line(muted('Following the chat. Press Ctrl+C to stop.'))
-      const unsubscribe = useChat.subscribe((s) => {
-        for (const m of s.messages) {
-          if (m.pending === true || seen.has(m.id)) continue
-          seen.add(m.id)
-          printMessage(print, m, you)
-        }
-      })
-      await new Promise<void>((resolveWait) => {
-        signal.addEventListener('abort', () => {
-          resolveWait()
-        })
-      })
-      unsubscribe()
-    },
-  },
-  {
-    name: 'chat copy',
-    group: 'chat',
-    summary: 'Copy the last message',
-    roomOnly: true,
-    run: () => {
-      copyLastMessage()
-    },
-  },
-  {
-    name: 'chat autocopy',
-    aliases: ['autocopy'],
-    group: 'chat',
-    summary: "Copy others' new messages automatically",
-    roomOnly: true,
-    usage: '[on|off]',
-    args: [
-      {
-        name: 'on|off',
-        optional: true,
-        complete: () => [{ value: 'on' }, { value: 'off' }],
-      },
-    ],
-    run: ({ print, args }) => {
-      const { autoCopy, setAutoCopy } = usePrefs.getState()
-      if (args[0] === undefined) {
-        print.line('Auto-copy is ', autoCopy ? { text: 'on', tone: 'green' } : muted('off'))
-        return
-      }
-      const v = args[0].toLowerCase()
-      if (v !== 'on' && v !== 'off') throw new CommandError("say 'on' or 'off'")
-      setAutoCopy(v === 'on')
-      print.success(`Auto-copy ${v}`)
-    },
-  },
+  ...CHAT_COMMANDS,
 
   // ---------------------------------------------------------------- people
   {

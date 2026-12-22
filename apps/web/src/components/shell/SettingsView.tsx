@@ -5,7 +5,8 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { deleteRoom, updateSettings } from '@/lib/admin'
 import { useBrowserNotifications } from '@/lib/notifications/useBrowserNotifications'
 import { discardSolo } from '@/lib/solo/soloSession'
-import { useTouchDevice } from '@/lib/useMediaQuery'
+import { enterChatMode, exitChatMode } from '@/lib/chatMode'
+import { MOBILE_QUERY, useMediaQuery, useTouchDevice } from '@/lib/useMediaQuery'
 import {
   deviceDefaults,
   FONT_SIZE,
@@ -415,8 +416,32 @@ function NotificationSettingsSection() {
   )
 }
 
+/** Only on small screens, where chat mode takes over the whole room. */
+function ChatModeSection() {
+  const chatMode = usePrefs((s) => s.chatMode)
+  return (
+    <section data-testid="chat-mode-settings">
+      <h3 className="text-fg-strong px-5 pb-1 text-[11px] font-bold uppercase">Chat mode</h3>
+      <Row label="Show only the chat" htmlFor="setting-chat-mode">
+        <Toggle
+          id="setting-chat-mode"
+          checked={chatMode}
+          onChange={(on) => {
+            if (on) enterChatMode()
+            else exitChatMode()
+          }}
+        />
+      </Row>
+      <p className="text-muted px-5 text-[11px]">
+        The room becomes a full-screen chat app: no code, no bars. Tap Exit at the top to come back.
+      </p>
+    </section>
+  )
+}
+
 export function SettingsView() {
   const solo = useWorkspace((s) => s.mode === 'solo')
+  const mobile = useMediaQuery(MOBILE_QUERY)
   const settings = useRoom((s) => s.info?.settings)
   const isHost = useRoom((s) => s.info?.viewerRole === 'host')
   const theme = usePrefs((s) => s.theme)
@@ -428,6 +453,7 @@ export function SettingsView() {
 
   return (
     <div className="flex flex-col gap-4 pb-4">
+      {!solo && mobile && <ChatModeSection />}
       <section>
         <h3 className="text-fg-strong px-5 pb-1 text-[11px] font-bold uppercase">Preferences</h3>
         <Row label="Theme">

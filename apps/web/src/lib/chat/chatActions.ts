@@ -8,7 +8,7 @@ import {
 } from '@codehop/shared'
 import { toast } from 'sonner'
 import { monotonicFactory } from 'ulid'
-import { useChat } from '@/store/chat'
+import { getVisibleMessages, useChat } from '@/store/chat'
 import { useConnection } from '@/store/connection'
 import { shell } from '@/store/ui'
 import {
@@ -27,6 +27,7 @@ import { canShareFiles } from '../files/secure'
 import { holdFile, releaseFile } from '../files/transfers'
 import { onChatNotice } from '../notifications/events'
 import { autoCopyMessage } from './autoCopy'
+import { loadClearedAt, onClearedElsewhere, saveClearedAt } from './clearedChat'
 
 const nextId = monotonicFactory()
 const TYPING_SEND_INTERVAL_MS = 2000
@@ -42,13 +43,15 @@ let flashTimer: ReturnType<typeof setTimeout> | undefined
 
 /**
  * Adds the message locally as pending (⏳) and sends it now, or after reconnecting. A message
- * written while replying is sent as a reply.
+ * written while replying is sent as a reply. With `opts` (the terminal) the reply being written in
+ * the chat is left alone, and `replyTo` says what this message answers.
  */
-export function sendChat(text: string): void {
+export function sendChat(text: string, opts?: { replyTo: string | null }): void {
   const { info, members } = useRoom.getState()
   if (!info) return
   const me = members.find((m) => m.memberId === info.you)
   const { replyingTo } = useChat.getState()
+  const replyTo = opts ? opts.replyTo : replyingTo
   const entry: ChatEntry = {
     id: nextId(),
     authorId: info.you,
@@ -57,9 +60,12 @@ export function sendChat(text: string): void {
     createdAt: Date.now(),
     version: 1,
     pending: true,
-    ...(replyingTo !== null ? { replyTo: replyingTo } : {}),
+    ...(replyTo !== null ? { replyTo } : {}),
   }
-  useChat.setState((s) => ({ messages: [...s.messages, entry], replyingTo: null }))
+  useChat.setState((s) => ({
+    messages: [...s.messages, entry],
+    replyingTo: opts ? s.replyingTo : null,
+  }))
   control.send(sendFrame(entry))
   lastTypingSent = 0
 }
@@ -178,7 +184,7 @@ async function sendPrepared(id: string, file: File): Promise<void> {
 export function startReply(id: string): void {
   const target = useChat.getState().messages.find((m) => m.id === id)
   if (!target || target.deleted === true || target.system === true) return
-  useChat.setState({ replyingTo: id })
+  useChat.setState({ replyingTo: id, editing: null })
   shell.focusChat()
 }
 
@@ -239,11 +245,35 @@ export function deleteChat(id: string): void {
   }))
 }
 
+/**
+ * Hides the history up to server time `until`, for this user only. The messages stay in memory:
+ * this page may be the only copy left to restore the room from after a server restart.
+ */
+export function clearChatForMe(until: number): void {
+  if (chatRoomCode === null) return
+  saveClearedAt(chatRoomCode, until)
+  applyClearedAt(until)
+}
+
+function applyClearedAt(clearedAt: number | null): void {
+  useChat.setState({ clearedAt })
+  // A reply to a message that is gone from view would be confusing: drop it.
+  const { replyingTo } = useChat.getState()
+  if (replyingTo !== null && !getVisibleMessages().some((m) => m.id === replyingTo)) cancelReply()
+}
+
+/** Follows the user clearing this room's chat in another tab, until the returned stop. */
+export function watchClearedChat(): () => void {
+  return onClearedElsewhere(() => {
+    if (chatRoomCode !== null) applyClearedAt(loadClearedAt(chatRoomCode))
+  })
+}
+
 /** Copies the raw text of the newest message (Ctrl/Cmd+Shift+C). */
 export function copyLastMessage(): void {
-  const last = useChat
-    .getState()
-    .messages.findLast((m) => m.deleted !== true && m.system !== true && m.text !== '')
+  const last = getVisibleMessages().findLast(
+    (m) => m.deleted !== true && m.system !== true && m.text !== '',
+  )
   if (!last) {
     toast.info('No messages to copy yet.')
     return
@@ -274,7 +304,7 @@ export function onRoomJoined(state: RoomView, restoring = false): void {
     state.tombstones,
     local.messages,
   )
-  useChat.setState({ messages, queued: [], typing: {} })
+  useChat.setState({ messages, clearedAt: loadClearedAt(state.code), queued: [], typing: {} })
 
   for (const m of messages) {
     // A file still being fingerprinted is sent when it is ready.
@@ -318,5 +348,13 @@ export function onTyping(memberId: string): void {
 
 export function resetChatState(): void {
   chatRoomCode = null
-  useChat.setState({ messages: [], queued: [], typing: {}, replyingTo: null })
+  useChat.setState({
+    messages: [],
+    clearedAt: null,
+    queued: [],
+    typing: {},
+    replyingTo: null,
+    draft: '',
+    editing: null,
+  })
 }

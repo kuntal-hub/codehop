@@ -2,10 +2,14 @@ import type { ThemedToken } from 'shiki/core'
 import { use, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { highlight } from '@/lib/chat/highlighter'
+import { replyNumbers } from '@/lib/chat/replyNumbers'
 import { REGISTRY } from '@/lib/terminal/commands'
 import { highlightInput } from '@/lib/terminal/highlight'
+import { replyLabel } from '@/lib/terminal/sessions'
 import type { Cell, CommandStatus, Line, PromptInfo, Seg, Tone } from '@/lib/terminal/types'
 import { cn } from '@/lib/utils'
+import { useChat } from '@/store/chat'
+import { useTerminal } from '@/store/terminal'
 import { LinksContext } from './links'
 
 const TONE: Record<Tone, string> = {
@@ -20,9 +24,36 @@ const TONE: Record<Tone, string> = {
   string: 'term-string',
 }
 
+/** The number that replies to a message now; clicking it starts the reply. */
+function ReplyNumber({ messageId }: { messageId: string }) {
+  const links = use(LinksContext)
+  const current = useChat((s) => replyNumbers(s.messages, s.clearedAt).numberOf.get(messageId))
+  const pins = useTerminal((s) => s.replyPins[links.session])
+  const n = pins ? pins.numberOf.get(messageId) : current
+  if (n === undefined) return replyLabel(n)
+  return (
+    <button
+      type="button"
+      // The numbers shift with every message: don't read them all out again.
+      aria-live="off"
+      aria-label={`Reply to message ${String(n)}`}
+      title={`Reply to message ${String(n)}`}
+      data-testid="terminal-reply-number"
+      className="term-muted cursor-pointer whitespace-pre hover:underline"
+      onClick={(e) => {
+        e.stopPropagation()
+        links.reply(n)
+      }}
+    >
+      {replyLabel(n)}
+    </button>
+  )
+}
+
 export function SegView({ seg }: { seg: Seg }) {
   const links = use(LinksContext)
   if (typeof seg === 'string') return seg
+  if (seg.replyTo !== undefined) return <ReplyNumber messageId={seg.replyTo} />
   const tone = seg.tone ? TONE[seg.tone] : undefined
   const { run, fill, action } = seg
   if (run === undefined && fill === undefined && action === undefined) {

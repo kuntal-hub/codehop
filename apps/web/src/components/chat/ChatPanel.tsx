@@ -3,7 +3,9 @@ import { toast } from 'sonner'
 import { Codicon } from '@/components/Codicon'
 import { Tooltip } from '@/components/ui/tooltip'
 import { FILES_INSECURE_MESSAGE, shareFiles } from '@/lib/chat/chatActions'
+import { enterChatMode } from '@/lib/chatMode'
 import { canShareFiles } from '@/lib/files/secure'
+import { MOBILE_QUERY, useMediaQuery } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
 import { useFileTransfers } from '@/store/fileTransfers'
 import { usePrefs } from '@/store/prefs'
@@ -37,6 +39,23 @@ function AutoCopyToggle() {
         <Codicon name="copy" />
       </button>
     </Tooltip>
+  )
+}
+
+/** Phones: turns the room into a full-screen chat (also in Settings). */
+function ChatModeButton() {
+  const mobile = useMediaQuery(MOBILE_QUERY)
+  if (!mobile) return null
+  return (
+    <button
+      type="button"
+      data-testid="enter-chat-mode"
+      onClick={enterChatMode}
+      className="text-link flex h-[34px] items-center gap-1.5 rounded-[3px] px-2 text-xs"
+    >
+      <Codicon name="screen-full" />
+      Chat mode
+    </button>
   )
 }
 
@@ -151,7 +170,8 @@ export function ChatPanel() {
         <div className="border-border flex h-[35px] shrink-0 items-center gap-3 border-b pr-2 pl-4">
           <span className="section-title">Chat</span>
           <OnlineCount />
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-1">
+            <ChatModeButton />
             <AutoCopyToggle />
           </div>
         </div>

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { ReplyNumbers } from '@/lib/chat/replyNumbers'
 import { local } from '@/lib/storage'
 import type { CommandStatus, Line, Seg } from '@/lib/terminal/types'
 
@@ -65,6 +66,8 @@ export interface Session {
   busy: boolean
   /** A yes/no question waiting for an answer. */
   question: Seg[] | null
+  /** The running command reads what is typed (the live chat): the prompt stays. */
+  live: boolean
   /** New output arrived while the session wasn't on screen. */
   unseen: boolean
 }
@@ -94,6 +97,8 @@ interface TerminalState {
   /** The session whose find widget should open. */
   findRequest: { id: string; text: string; n: number } | null
   fontSize: number
+  /** Sessions where a reply is being typed: the reply numbers as they were when it was started. */
+  replyPins: Record<string, ReplyNumbers>
 }
 
 // ---------------------------------------------------------------------------
@@ -153,6 +158,7 @@ function makeSession(label: Partial<SavedSession>, existing: Session[]): Session
     lines: [],
     busy: false,
     question: null,
+    live: false,
     unseen: false,
   }
 }
@@ -189,6 +195,7 @@ export const useTerminal = create<TerminalState>(() => ({
   renamingId: null,
   findRequest: null,
   fontSize: loadFontSize(),
+  replyPins: {},
 }))
 
 // Save the labels and layout whenever they change.
@@ -318,7 +325,11 @@ export function updateSession(id: string, label: Partial<SavedSession>): void {
 }
 
 export function setSessionBusy(id: string, busy: boolean): void {
-  patchSession(id, () => (busy ? { busy } : { busy, question: null }))
+  patchSession(id, () => (busy ? { busy } : { busy, question: null, live: false }))
+}
+
+export function setSessionLive(id: string, live: boolean): void {
+  patchSession(id, () => ({ live }))
 }
 
 export function setSessionQuestion(id: string, question: Seg[] | null): void {
@@ -402,6 +413,23 @@ export function setEchoStatus(sessionId: string, lineId: number, status: Command
 
 export function clearLines(id: string): void {
   patchSession(id, () => ({ lines: [] }))
+}
+
+/** After clearing the chat: removes the lines, in every session, of messages not in `shown`. */
+export function keepChatLines(shown: ReadonlySet<string>): void {
+  for (const id of Object.keys(useTerminal.getState().sessions)) {
+    patchSession(id, (s) => ({
+      lines: s.lines.filter((l) => l.kind !== 'text' || l.chat === undefined || shown.has(l.chat)),
+    }))
+  }
+}
+
+/** Holds a session's reply numbers still (while a reply is typed there), or lets them go (null). */
+export function setReplyPins(id: string, numbers: ReplyNumbers | null): void {
+  useTerminal.setState((s) => {
+    const { [id]: _old, ...others } = s.replyPins
+    return { replyPins: numbers ? { ...others, [id]: numbers } : others }
+  })
 }
 
 // ---------------------------------------------------------------------------

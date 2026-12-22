@@ -13,6 +13,9 @@ export function printerFor(sessionId: string): Printer {
     blank: () => {
       push({ kind: 'text', segs: [''] })
     },
+    chat: (messageId, ...segs) => {
+      push({ kind: 'text', segs, chat: messageId })
+    },
     error: (message, hint) => {
       push({ kind: 'text', segs: [{ text: message, tone: 'red' }] })
       if (hint) push({ kind: 'text', segs: hint })

@@ -8,9 +8,12 @@ import { JoinLinkPage } from '@/pages/JoinLinkPage'
 import { RoomPage } from '@/pages/RoomPage'
 import { SoloPage } from '@/pages/SoloPage'
 import { usePrefs } from '@/store/prefs'
+import { useUi } from '@/store/ui'
 
 export function App() {
   const theme = usePrefs((s) => s.theme)
+  // At the bottom, chat mode has its message box.
+  const chatMode = useUi((s) => s.chatModeShown)
   return (
     <TooltipProvider delayDuration={500}>
       <BrowserRouter>
@@ -24,7 +27,13 @@ export function App() {
         </Routes>
       </BrowserRouter>
       <InstallDialog />
-      <Toaster theme={theme} position="bottom-right" offset={32} closeButton />
+      <Toaster
+        theme={theme}
+        position={chatMode ? 'top-center' : 'bottom-right'}
+        offset={32}
+        {...(chatMode ? { mobileOffset: { top: 68 } } : {})}
+        closeButton
+      />
     </TooltipProvider>
   )
 }

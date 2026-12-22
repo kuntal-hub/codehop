@@ -16,6 +16,10 @@ interface UiState {
   notificationsOpen: boolean
   /** A page the app should go to (asked for by code outside React, e.g. an accepted invite). */
   navigateTo: string | null
+  /** Chat mode is on screen. */
+  chatModeShown: boolean
+  /** The view the phone layout opens with next (after leaving chat mode); null for Code. */
+  startView: MobileView | null
 }
 
 /** Room-wide UI state shared by the activity bar, the command palette and the mobile bar. */
@@ -27,6 +31,8 @@ export const useUi = create<UiState>(() => ({
   chatShown: false,
   notificationsOpen: false,
   navigateTo: null,
+  chatModeShown: false,
+  startView: null,
 }))
 
 export function requestNavigation(path: string): void {

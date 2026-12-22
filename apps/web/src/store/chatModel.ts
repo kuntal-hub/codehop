@@ -107,6 +107,22 @@ export function mergeRestored(
   return [...confirmed, ...pending]
 }
 
+/**
+ * The history without what the user cleared for themselves. Times are the server's, so a sender's
+ * wrong clock can't hide a new message. Messages still waiting to be sent always show.
+ */
+export function visibleMessages(list: ChatEntry[], clearedAt: number | null): ChatEntry[] {
+  if (clearedAt === null) return list
+  return list.filter((m) => m.pending === true || m.createdAt > clearedAt)
+}
+
+/** The time to clear up to so that every message in `list` goes, or null if there are none. */
+export function clearPoint(list: ChatEntry[]): number | null {
+  let at: number | null = null
+  for (const m of list) if (m.pending !== true) at = Math.max(at ?? 0, m.createdAt)
+  return at
+}
+
 /** Whether to show the author/time header (VS Code chat style grouping). */
 export function startsGroup(prev: ChatEntry | undefined, cur: ChatEntry): boolean {
   if (!prev) return true

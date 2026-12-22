@@ -1,190 +1,28 @@
-import {
-  chatTextSchema,
-  colorForMember,
-  fileQuoteText,
-  LIMITS,
-  messageExcerpt,
-  utf8ByteLength,
-} from '@codehop/shared'
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ClipboardEvent,
-  type KeyboardEvent,
-} from 'react'
+import { LIMITS } from '@codehop/shared'
 import { Codicon } from '@/components/Codicon'
-import {
-  FILES_INSECURE_MESSAGE,
-  cancelReply,
-  revealMessage,
-  sendChat,
-  shareFiles,
-  signalTyping,
-} from '@/lib/chat/chatActions'
-import { detectCode, fence } from '@/lib/chat/pasteDetect'
-import { canShareFiles } from '@/lib/files/secure'
 import { cn } from '@/lib/utils'
-import { useChat } from '@/store/chat'
-import { useConnection } from '@/store/connection'
-import { useRoom } from '@/store/room'
-
-const MAX_HEIGHT_PX = 220
-const isCoarsePointer = () => window.matchMedia('(pointer: coarse)').matches
-
-/** True if the caret is inside an unclosed ``` fence (Enter should then insert a newline). */
-function insideOpenFence(text: string, caret: number): boolean {
-  const fences = text.slice(0, caret).match(/^\s*```/gm)
-  return (fences?.length ?? 0) % 2 === 1
-}
-
-function formatKb(bytes: number): string {
-  return `${(bytes / 1024).toFixed(1)} KB`
-}
-
-interface UndoState {
-  /** Text to restore (the paste as typed, without the fence). */
-  restore: string
-  caret: number
-  language: string
-}
-
-/** "Replying to Ben: …" above the input while a reply is being written. */
-function ReplyBar({
-  name,
-  color,
-  excerpt,
-  onJump,
-  onCancel,
-}: {
-  name: string
-  color: string
-  excerpt: string
-  onJump: () => void
-  onCancel: () => void
-}) {
-  return (
-    <div
-      className="chat-quote mb-1.5 flex items-stretch gap-1 rounded-[4px] border-l-2 py-0.5 pr-0.5 pl-2 text-[12px]"
-      style={{ borderLeftColor: color }}
-      data-testid="chat-reply-bar"
-    >
-      <button
-        type="button"
-        onClick={onJump}
-        title="Go to the message"
-        className="flex min-w-0 flex-1 flex-col text-left leading-[1.45]"
-      >
-        <span className="text-muted flex items-center gap-1">
-          <Codicon name="reply" className="text-[12px]!" />
-          Replying to{' '}
-          <span className="truncate font-semibold" style={{ color }}>
-            {name}
-          </span>
-        </span>
-        <span className="text-muted truncate">{excerpt}</span>
-      </button>
-      <button
-        type="button"
-        aria-label="Cancel reply"
-        title="Cancel reply (Esc)"
-        onClick={onCancel}
-        className="text-muted hover:text-fg hover:bg-list-hover flex size-6 shrink-0 items-center justify-center self-center rounded-[3px] [@media(pointer:coarse)]:size-9"
-      >
-        <Codicon name="close" />
-      </button>
-    </div>
-  )
-}
+import { AttachButton } from './AttachButton'
+import { formatKb } from './format'
+import { ReplyBar } from './ReplyBar'
+import { useComposer } from './useComposer'
 
 export function Composer() {
-  const [text, setText] = useState('')
-  const [undo, setUndo] = useState<UndoState | null>(null)
-  const ref = useRef<HTMLTextAreaElement>(null)
-  const pendingCaret = useRef<number | null>(null)
-  const fileInput = useRef<HTMLInputElement>(null)
-  const canShare = canShareFiles()
-  const connected = useConnection((s) => s.status === 'connected')
-  const replyingTo = useChat((s) => s.replyingTo)
-  const replyTarget = useChat((s) =>
-    s.replyingTo === null ? undefined : s.messages.find((m) => m.id === s.replyingTo),
-  )
-  const you = useRoom((s) => s.info?.you)
-
-  // The message being answered was deleted (or dropped from the history): stop replying.
-  useEffect(() => {
-    if (replyingTo !== null && (!replyTarget || replyTarget.deleted === true)) cancelReply()
-  }, [replyingTo, replyTarget])
-
-  const bytes = utf8ByteLength(text)
-  const tooBig = bytes > LIMITS.maxMessageBytes
-  const canSend = chatTextSchema.safeParse(text).success
-
-  // Auto-grow, and restore the caret after programmatic edits.
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${String(Math.min(el.scrollHeight, MAX_HEIGHT_PX))}px`
-    if (pendingCaret.current !== null) {
-      el.setSelectionRange(pendingCaret.current, pendingCaret.current)
-      pendingCaret.current = null
-    }
-  }, [text])
-
-  function submit() {
-    if (!canSend) return
-    sendChat(text)
-    setText('')
-    setUndo(null)
-  }
-
-  function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === 'Escape' && replyingTo !== null) {
-      e.preventDefault()
-      cancelReply()
-      return
-    }
-    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
-    if (e.ctrlKey || e.metaKey) {
-      e.preventDefault()
-      submit()
-      return
-    }
-    if (e.shiftKey || isCoarsePointer()) return
-    if (insideOpenFence(text, e.currentTarget.selectionStart)) return
-    e.preventDefault()
-    submit()
-  }
-
-  function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
-    const pasted = e.clipboardData.getData('text/plain')
-    // A pasted file (a screenshot, a file copied in the file manager) is shared, not typed.
-    if (pasted === '' && e.clipboardData.files.length > 0) {
-      e.preventDefault()
-      void shareFiles([...e.clipboardData.files])
-      return
-    }
-    const guess = detectCode(pasted)
-    if (!guess) return
-    const el = e.currentTarget
-    const before = text.slice(0, el.selectionStart)
-    // Don't wrap a paste that lands inside an existing fence.
-    if (insideOpenFence(text, el.selectionStart)) return
-    e.preventDefault()
-    const after = text.slice(el.selectionEnd)
-    const lead = before !== '' && !before.endsWith('\n') ? '\n' : ''
-    const trail = after !== '' && !after.startsWith('\n') ? '\n' : ''
-    const block = `${lead}${fence(pasted, guess.language)}${trail}`
-    setText(before + block + after)
-    pendingCaret.current = (before + block).length
-    setUndo({
-      restore: before + pasted + after,
-      caret: (before + pasted).length,
-      language: guess.language,
-    })
-  }
+  const {
+    ref,
+    text,
+    bytes,
+    tooBig,
+    canSend,
+    connected,
+    undo,
+    undoPaste,
+    replyTarget,
+    replyBar,
+    change,
+    submit,
+    onKeyDown,
+    onPaste,
+  } = useComposer()
 
   return (
     <div className="border-border border-t p-2">
@@ -195,38 +33,12 @@ export function Composer() {
         >
           <Codicon name="code" />
           <span>Formatted as {undo.language ? `${undo.language} code` : 'code'}</span>
-          <button
-            type="button"
-            className="text-link hover:underline"
-            onClick={() => {
-              setText(undo.restore)
-              pendingCaret.current = undo.caret
-              setUndo(null)
-              ref.current?.focus()
-            }}
-          >
+          <button type="button" className="text-link hover:underline" onClick={undoPaste}>
             Undo
           </button>
         </div>
       )}
-      {replyTarget && replyTarget.deleted !== true && (
-        <ReplyBar
-          name={replyTarget.authorId === you ? 'yourself' : replyTarget.authorName}
-          color={
-            replyTarget.authorId === you
-              ? 'var(--vsc-button-bg)'
-              : colorForMember(replyTarget.authorId).color
-          }
-          excerpt={messageExcerpt(
-            replyTarget.file ? fileQuoteText(replyTarget.file) : replyTarget.text,
-          )}
-          onJump={() => revealMessage(replyTarget.id)}
-          onCancel={() => {
-            cancelReply()
-            ref.current?.focus()
-          }}
-        />
-      )}
+      {replyBar && <ReplyBar {...replyBar} />}
       <div
         className={cn(
           'bg-input border-widget-border focus-within:border-focus flex flex-col rounded-[6px] border transition-colors',
@@ -249,9 +61,7 @@ export function Composer() {
           aria-label="Message"
           data-testid="chat-input"
           onChange={(e) => {
-            setText(e.target.value)
-            setUndo(null)
-            if (e.target.value.trim() !== '') signalTyping()
+            change(e.target.value)
           }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
@@ -278,31 +88,7 @@ export function Composer() {
               {formatKb(bytes)} / {formatKb(LIMITS.maxMessageBytes)}
             </span>
           )}
-          <input
-            ref={fileInput}
-            type="file"
-            multiple
-            hidden
-            data-testid="chat-attach-input"
-            onChange={(e) => {
-              void shareFiles([...(e.target.files ?? [])])
-              // The same file can be picked again.
-              e.target.value = ''
-            }}
-          />
-          <button
-            type="button"
-            aria-label="Share a file"
-            title={canShare ? 'Share a file' : FILES_INSECURE_MESSAGE}
-            disabled={!canShare}
-            data-testid="chat-attach"
-            onClick={() => {
-              fileInput.current?.click()
-            }}
-            className="text-muted hover:text-fg hover:bg-list-hover flex size-7 shrink-0 items-center justify-center rounded-[4px] disabled:opacity-50 disabled:hover:bg-transparent [@media(pointer:coarse)]:size-10"
-          >
-            <Codicon name="attach" />
-          </button>
+          <AttachButton className="text-muted hover:text-fg hover:bg-list-hover flex size-7 shrink-0 items-center justify-center rounded-[4px] disabled:opacity-50 disabled:hover:bg-transparent [@media(pointer:coarse)]:size-10" />
           <button
             type="button"
             aria-label="Send message"

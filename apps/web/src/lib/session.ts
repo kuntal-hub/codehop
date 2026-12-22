@@ -26,6 +26,7 @@ import {
   onRoomJoined,
   onTyping,
   resetChatState,
+  watchClearedChat,
 } from './chat/chatActions'
 import { HEALTH_URL } from './config'
 import { canExportNow, collectExport } from './export/exportRoom'
@@ -109,6 +110,7 @@ export function startSession(): void {
     }),
     control.onMessage(handleMessage),
     startPresence(),
+    watchClearedChat(),
   ]
   control.start()
   stopRunning.push(startLifecycle())

@@ -223,6 +223,72 @@
     }
   }
 
+  /*
+   * Chat mode (phones): bubbles on a plain canvas. Text in a bubble is darker (lighter in the dark
+   * theme) than the app's usual grey, because the bubbles are tinted.
+   */
+  .cm-shell {
+    --cm-canvas: #eceff2;
+    --cm-other: #ffffff;
+    --cm-own: #cbe4f6;
+    background: var(--cm-canvas);
+  }
+  .dark .cm-shell {
+    --cm-canvas: #1a1b1d;
+    --cm-other: #2c2e31;
+    --cm-own: #0b4a73;
+  }
+  .cm-bubble {
+    --vsc-fg: #26292c;
+    --vsc-muted-fg: #5a6670;
+    background: var(--cm-other);
+    border-radius: 18px;
+  }
+  .cm-bubble-own {
+    --vsc-muted-fg: #44596a;
+    background: var(--cm-own);
+  }
+  .dark .cm-bubble {
+    --vsc-fg: #e6e8ea;
+    --vsc-muted-fg: #a5abb1;
+  }
+  .dark .cm-bubble-own {
+    --vsc-muted-fg: #b4cbdb;
+    --vsc-link: #9fd2ff;
+  }
+  /* The last bubble of a group points at its author. */
+  .cm-bubble-last {
+    border-bottom-left-radius: 5px;
+  }
+  .cm-bubble-own.cm-bubble-last {
+    border-radius: 18px 18px 5px;
+  }
+  /* Vertical drags scroll; horizontal ones are the reply swipe. Holding opens the message's menu,
+     so it must not select text or open the browser's own. */
+  .cm-message {
+    touch-action: pan-y;
+  }
+  @media (pointer: coarse) {
+    .cm-message {
+      -webkit-touch-callout: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+  }
+  .cm-sheet {
+    animation: cm-sheet 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @keyframes cm-sheet {
+    from {
+      transform: translateY(100%);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cm-sheet {
+      animation: none;
+    }
+  }
+
   /* VS Code style keybinding label. */
   .kbd {
     @apply text-fg rounded-[3px] border px-1 font-mono text-[10px] leading-[15px];

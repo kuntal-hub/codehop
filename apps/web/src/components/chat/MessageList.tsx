@@ -1,29 +1,12 @@
-import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useMemo } from 'react'
 import { Codicon } from '@/components/Codicon'
 import { isMacPlatform } from '@/lib/shortcuts'
-import { useChat } from '@/store/chat'
-import { startsGroup, type ChatEntry } from '@/store/chatModel'
+import { useChat, useVisibleMessages } from '@/store/chat'
+import { startsGroup } from '@/store/chatModel'
 import { useRoom } from '@/store/room'
+import { dayLabel, startsDay } from './format'
 import { MessageItem } from './MessageItem'
-
-const STICK_THRESHOLD_PX = 48
-
-function dayKey(ts: number): string {
-  const d = new Date(ts)
-  return `${String(d.getFullYear())}-${String(d.getMonth())}-${String(d.getDate())}`
-}
-
-function dayLabel(ts: number): string {
-  const key = dayKey(ts)
-  const now = Date.now()
-  if (key === dayKey(now)) return 'Today'
-  if (key === dayKey(now - 86_400_000)) return 'Yesterday'
-  return new Date(ts).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })
-}
-
-function startsDay(prev: ChatEntry | undefined, cur: ChatEntry): boolean {
-  return !prev || dayKey(prev.createdAt) !== dayKey(cur.createdAt)
-}
+import { useStickToBottom } from './useStickToBottom'
 
 function DayDivider({ ts }: { ts: number }) {
   return (
@@ -59,33 +42,13 @@ function EmptyState() {
 }
 
 export function MessageList() {
-  const messages = useChat((s) => s.messages)
+  const messages = useVisibleMessages()
+  // Quotes still show a message the user cleared, so this looks through the whole history.
+  const all = useChat((s) => s.messages)
   const you = useRoom((s) => s.info?.you)
   const isHost = useRoom((s) => s.info?.viewerRole === 'host')
-  const scroller = useRef<HTMLDivElement>(null)
-  const [pinned, setPinned] = useState(true)
-  const [seenLastId, setSeenLastId] = useState<string | undefined>(undefined)
-  const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
-
-  const last = messages.at(-1)
-  const lastId = last?.id
-
-  // Keep pinned to the bottom when already there, or when we just sent something.
-  useLayoutEffect(() => {
-    const el = scroller.current
-    if (!el || !last) return
-    if (pinned || last.authorId === you) el.scrollTop = el.scrollHeight
-  }, [lastId, last, you, messages.length, pinned])
-
-  function onScroll() {
-    const el = scroller.current
-    if (!el) return
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_THRESHOLD_PX
-    setPinned(atBottom)
-    if (atBottom) setSeenLastId(lastId)
-  }
-
-  const hasUnseen = !pinned && lastId !== undefined && lastId !== seenLastId
+  const byId = useMemo(() => new Map(all.map((m) => [m.id, m])), [all])
+  const { scroller, unseen, onScroll, toBottom } = useStickToBottom(messages, you)
 
   if (messages.length === 0) return <EmptyState />
 
@@ -119,14 +82,11 @@ export function MessageList() {
           })}
         </ul>
       </div>
-      {hasUnseen && (
+      {unseen > 0 && (
         <button
           type="button"
           className="bg-button text-button-fg hover:bg-button-hover absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full px-3 py-1 text-xs shadow-lg"
-          onClick={() => {
-            const el = scroller.current
-            if (el) el.scrollTop = el.scrollHeight
-          }}
+          onClick={toBottom}
         >
           <Codicon name="arrow-down" />
           New messages

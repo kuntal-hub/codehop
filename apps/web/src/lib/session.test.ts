@@ -185,7 +185,8 @@ describe('the server session', () => {
     expect(h.control.starts).toBe(2)
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(fakeDocument.listeners.get('visibilitychange')).toBe(1)
-    expect(fakeWindow.listeners.get('storage')).toBe(storageBefore + 1)
+    // Two follow other tabs: the people list and the cleared chats.
+    expect(fakeWindow.listeners.get('storage')).toBe(storageBefore + 2)
     expect(h.messageFns.size).toBe(1)
 
     // One welcome, one presence sync and one heartbeat: no handler left over from the first run.

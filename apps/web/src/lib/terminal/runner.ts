@@ -12,7 +12,7 @@ import {
 } from '@/store/terminal'
 import { isSolo } from '@/store/workspace'
 import { REGISTRY, currentRegistry, groupHelp, isRoomOnlyGroup } from './commands'
-import { abortJob, endJob, giveAnswer, setAnswer, startJob } from './jobs'
+import { abortJob, endJob, giveAnswer, giveLiveInput, setAnswer, startJob } from './jobs'
 import { ArgError, closest, parseArgs, resolve, tokenize, usageLine } from './parse'
 import { printerFor } from './print'
 import {
@@ -67,6 +67,11 @@ function confirm(sessionId: string, question: Seg[], signal: AbortSignal): Promi
 /** The answer typed at a session's yes/no question. */
 export function answerQuestion(sessionId: string, text: string): void {
   giveAnswer(sessionId, /^\s*y(es)?\s*$/i.test(text))
+}
+
+/** A line typed while the running command reads input (the live chat). */
+export function sendLiveInput(sessionId: string, line: string): void {
+  giveLiveInput(sessionId, line)
 }
 
 /** Ctrl+C: stops the session's running command. */
@@ -128,15 +133,16 @@ async function execute(
   navigate: (to: string) => void,
 ): Promise<CommandStatus> {
   const { tokens, open } = tokenize(input)
-  if (open) {
+  const words = tokens.map((t) => t.value)
+  const found = resolve(REGISTRY, words)
+
+  // A message is taken as typed: the apostrophe in `say I'm here` isn't an open quote.
+  if (open && !(found.kind === 'command' && found.command.raw === true)) {
     print.error('codehop: unclosed quote', [
       { text: 'Close the quote, or put a \\ before it.', tone: 'muted' },
     ])
     return 'error'
   }
-  const words = tokens.map((t) => t.value)
-  const found = resolve(REGISTRY, words)
-
   if (found.kind === 'empty') return 'ok'
   if (found.kind === 'unknown') {
     const offered = currentRegistry()

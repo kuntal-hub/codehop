@@ -26,10 +26,13 @@ interface PrefsState {
   autoCopy: boolean
   /** Your people see you as offline (you still see them). Off by default. */
   appearOffline: boolean
+  /** On a small screen, a room is a full-screen chat and nothing else. Off by default. */
+  chatMode: boolean
   setDisplayName: (name: string) => void
   toggleTheme: () => void
   setAutoCopy: (on: boolean) => void
   setAppearOffline: (on: boolean) => void
+  setChatMode: (on: boolean) => void
 }
 
 export const usePrefs = create<PrefsState>((set, get) => ({
@@ -45,6 +48,11 @@ export const usePrefs = create<PrefsState>((set, get) => ({
   setAppearOffline: (on) => {
     local.set('appearOffline', on ? '1' : '0')
     set({ appearOffline: on })
+  },
+  chatMode: local.get('chatMode') === '1',
+  setChatMode: (on) => {
+    local.set('chatMode', on ? '1' : '0')
+    set({ chatMode: on })
   },
   setDisplayName: (name) => {
     saveDisplayName(name)

@@ -17,6 +17,11 @@ export interface Span {
   /** Clicking calls this (shown as a link). */
   action?: () => void
   title?: string
+  /**
+   * Shows the number that replies to this message (its id) instead of `text`. It is looked up when
+   * drawn, since numbers count back from the newest message.
+   */
+  replyTo?: string
 }
 
 export type Seg = string | Span
@@ -35,7 +40,8 @@ export interface PromptInfo {
 }
 
 export type Line =
-  | { id: number; kind: 'text'; segs: Seg[] }
+  /** `chat`: the id of the chat message it shows, so clearing the chat can remove it. */
+  | { id: number; kind: 'text'; segs: Seg[]; chat?: string }
   /** A command as it was typed, with a VS Code-style success/failure mark. */
   | {
       id: number
@@ -78,6 +84,8 @@ export interface FlagSpec {
 export interface Printer {
   line: (...segs: Seg[]) => void
   blank: () => void
+  /** A line showing chat message `messageId`. */
+  chat: (messageId: string, ...segs: Seg[]) => void
   error: (message: string, hint?: Seg[]) => void
   success: (message: string) => void
   warn: (message: string) => void

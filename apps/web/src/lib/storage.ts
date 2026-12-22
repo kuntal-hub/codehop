@@ -2,7 +2,8 @@
  * Thin, exception-safe wrappers around Web Storage (private modes and disabled storage throw).
  *
  * localStorage holds only: clientId, displayName, UI preferences (theme, panel sizes, …) and
- * "your people" (public ids and names of the hosts and members you met, see store/people.ts).
+ * "your people" (public ids and names of the hosts and members you met, see store/people.ts), and
+ * when you cleared a room's chat for yourself (times only, see lib/chat/clearedChat.ts).
  * sessionStorage holds only the current room's sessionToken and hostSecret.
  */
 const PREFIX = 'cs.'

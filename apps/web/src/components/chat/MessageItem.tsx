@@ -1,56 +1,18 @@
-import {
-  LIMITS,
-  chatTextSchema,
-  colorForMember,
-  fileQuoteText,
-  messageExcerpt,
-} from '@codehop/shared'
+import { LIMITS, chatTextSchema, colorForMember } from '@codehop/shared'
 import { memo, useRef, useState, type CSSProperties } from 'react'
-import { toast } from 'sonner'
 import { Codicon } from '@/components/Codicon'
 import { Tooltip } from '@/components/ui/tooltip'
-import { deleteChat, editChat, revealMessage, startReply } from '@/lib/chat/chatActions'
+import { deleteChat, editChat, startReply } from '@/lib/chat/chatActions'
 import { copyWithToast } from '@/lib/clipboard'
 import { openMessageAsTab } from '@/lib/tabs/tabActions'
 import { cn } from '@/lib/utils'
 import type { ChatEntry } from '@/store/chatModel'
 import { useTabs } from '@/store/tabs'
+import { Avatar } from './Avatar'
 import { FileCard } from './FileCard'
+import { formatFull, formatTime } from './format'
 import { Markdown } from './Markdown'
-
-function formatTime(ts: number): string {
-  return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-}
-
-function formatFull(ts: number): string {
-  return new Date(ts).toLocaleString([], {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  // Array.from keeps emoji and other surrogate pairs whole.
-  const first = Array.from(parts[0] ?? '')[0] ?? '?'
-  const second = parts.length > 1 ? (Array.from(parts.at(-1) ?? '')[0] ?? '') : ''
-  return (first + second).toUpperCase()
-}
-
-function Avatar({ name, color }: { name: string; color: string }) {
-  return (
-    <span
-      aria-hidden
-      className="flex size-6 items-center justify-center rounded-[4px] font-mono text-[10px] font-semibold text-white select-none"
-      style={{ backgroundColor: color }}
-    >
-      {initials(name)}
-    </span>
-  )
-}
+import { ReplyQuote } from './ReplyQuote'
 
 function ActionButton({
   icon,
@@ -77,46 +39,6 @@ function ActionButton({
         <Codicon name={icon} />
       </button>
     </Tooltip>
-  )
-}
-
-/** The quoted message at the top of a reply; clicking it jumps to the original. */
-function ReplyQuote({ target, you }: { target: ChatEntry | undefined; you: string | undefined }) {
-  if (!target) {
-    return (
-      <div
-        className="chat-quote text-muted mb-1 border-widget-border rounded-[4px] border-l-2 px-2 py-0.5 text-[12px] italic"
-        data-testid="chat-reply-quote"
-      >
-        Original message is no longer in the chat
-      </div>
-    )
-  }
-  const color =
-    target.authorId === you ? 'var(--vsc-button-bg)' : colorForMember(target.authorId).color
-  const name = target.authorId === you ? 'You' : target.authorName
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        if (!revealMessage(target.id)) toast.info('That message is no longer in the chat.')
-      }}
-      title="Go to the original message"
-      style={{ borderLeftColor: color }}
-      className="chat-quote mb-1 flex w-full min-w-0 flex-col rounded-[4px] border-l-2 px-2 py-0.5 text-left text-[12px] leading-[1.45]"
-      data-testid="chat-reply-quote"
-    >
-      <span className="truncate font-semibold" style={{ color }}>
-        {name}
-      </span>
-      <span className="text-muted line-clamp-2 break-words">
-        {target.deleted ? (
-          <i>Message deleted</i>
-        ) : (
-          messageExcerpt(target.file ? fileQuoteText(target.file) : target.text)
-        )}
-      </span>
-    </button>
   )
 }
 

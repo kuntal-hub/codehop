@@ -1,4 +1,6 @@
+import { replyNumbers } from '@/lib/chat/replyNumbers'
 import { copyWithToast } from '@/lib/clipboard'
+import { useChat } from '@/store/chat'
 import {
   addSession,
   orderedSessions,
@@ -102,8 +104,16 @@ export function cycleTerminal(dir: 1 | -1): void {
 // Output as plain text (find, copy, save)
 // ---------------------------------------------------------------------------
 
+/** A reply number as shown in front of a message: 4 columns, blank if it can't be replied to. */
+export function replyLabel(n: number | undefined): string {
+  return n === undefined ? '    ' : `${String(n).padStart(3)} `
+}
+
 function segText(seg: Seg): string {
-  return typeof seg === 'string' ? seg : seg.text
+  if (typeof seg === 'string') return seg
+  if (seg.replyTo === undefined) return seg.text
+  const { messages, clearedAt } = useChat.getState()
+  return replyLabel(replyNumbers(messages, clearedAt).numberOf.get(seg.replyTo))
 }
 
 function cellText(cell: Cell): string {

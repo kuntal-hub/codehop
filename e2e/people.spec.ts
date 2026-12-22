@@ -59,7 +59,7 @@ test('the host invites one of their people, who joins without approval', async (
 
   // "1 of your people is online" → Invite opens the people panel.
   await expect(ana.getByText('1 of your people is online')).toBeVisible()
-  await ana.getByRole('button', { name: 'Invite', exact: true }).click()
+  await toast(ana).getByRole('button', { name: 'Invite', exact: true }).click()
   const row = ana.getByTestId('invite-row').filter({ hasText: 'Ben' })
   await row.getByRole('button', { name: 'Invite' }).click()
   await expect(row.getByTestId('invite-note')).toContainText('Invited')
@@ -127,7 +127,7 @@ test('accepting an invite from inside another room moves you over', async ({ bro
   await ana.getByRole('button', { name: 'Create room' }).click()
   await expect(ana).toHaveURL(/\/room\//)
   const target = new URL(ana.url()).pathname.split('/').pop() ?? ''
-  await ana.getByRole('button', { name: 'Invite', exact: true }).click()
+  await toast(ana).getByRole('button', { name: 'Invite', exact: true }).click()
   await ana.getByTestId('invite-row').getByRole('button', { name: 'Invite' }).click()
 
   await expect(ben.getByText('Joining leaves the room you’re in now.')).toBeVisible()
@@ -150,7 +150,7 @@ test('declining an invite tells the host', async ({ browser }) => {
   ).toHaveText('Online')
   await ana.getByRole('button', { name: 'Create room' }).click()
   await expect(ana).toHaveURL(/\/room\//)
-  await ana.getByRole('button', { name: 'Invite', exact: true }).click()
+  await toast(ana).getByRole('button', { name: 'Invite', exact: true }).click()
   const row = ana.getByTestId('invite-row').filter({ hasText: 'Ben' })
   await row.getByRole('button', { name: 'Invite' }).click()
 

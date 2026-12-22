@@ -55,6 +55,30 @@ service is asleep, and it works offline.
   from this device. Clearing the site's data in the browser does the same, and also removes the
   offline copy of the app.
 
+## Chat mode (phones)
+
+On a small screen a room can be just its chat: a full-screen conversation with no code, status bar
+or navigation. Turn it on with **Chat mode** at the top of the Chat view, or in the settings under More (**Show only the chat**). **Exit** at the top right goes back with one tap. It is a personal setting,
+kept in this browser, so it is still on after a reload.
+
+- **Swipe a message right** to reply to it.
+- **Touch and hold** a message for Reply, Copy text, Edit and Delete (the host can delete anyone's).
+- **Tap the names** at the top to see who is here and to invite people.
+
+## Chat from the terminal
+
+| Command                     | What it does                                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `say <message>`             | Sends a message.                                                                                                         |
+| `chat tail`                 | Live chat: shows messages as they arrive, and what you type is sent. `/reply`, `/clear`, `/help`, `/quit`; Ctrl+C stops. |
+| `chat log [count]`          | Shows the latest messages with their reply numbers.                                                                      |
+| `reply <number> <message>`  | Replies to a message. Numbers count back from the newest: 1 is the latest, 2 the one before it.                          |
+| `clear chat` (`chat clear`) | Clears the chat history for you only, after asking (`-y` skips the question).                                            |
+
+Reply numbers shift as messages arrive, but hold still while you type a reply. Clearing hides the
+messages in your chat panel, chat mode and terminals, also after a reload; others keep theirs, and
+an export of the room still contains them.
+
 ## Files in chat
 
 In a room you can share a file in chat: the paperclip in the chat box, dragging a file onto the
