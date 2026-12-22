@@ -1,3 +1,4 @@
+// Vercel builds the site only when a commit changes a file of the web app, like this one.
 import { fileURLToPath, URL } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
